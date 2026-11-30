@@ -12,6 +12,7 @@ import { SecFundamentalsProvider } from "./providers/sec.ts";
 import type { AlpacaMarketDataClient } from "./providers/interfaces.ts";
 import { OpenAIProvider } from "./providers/openai.ts";
 import { AnthropicProvider } from "./providers/anthropic.ts";
+import { C0mputeAnalysisProvider } from "./providers/c0mpute.ts";
 import { OfflineAnalysisProvider } from "./providers/offline.ts";
 import { buildTranscriptProviders } from "./providers/transcripts/index.ts";
 import { NewsProvider } from "./providers/news/index.ts";
@@ -19,8 +20,11 @@ import type { AnalysisProvider } from "./providers/interfaces.ts";
 
 export function buildRegistry(config: AppConfig) {
   const ai = new Map<string, AnalysisProvider>();
-  ai.set("openai", new OpenAIProvider(config));
+  // Insertion order is the fallback order after the default provider:
+  // c0mpute first, then the paid vendors.
+  ai.set("c0mpute", new C0mputeAnalysisProvider());
   ai.set("anthropic", new AnthropicProvider(config));
+  ai.set("openai", new OpenAIProvider(config));
   ai.set("offline", new OfflineAnalysisProvider());
 
   // Use Alpaca when credentials are present (real-time/IEX), but wrap it so any
