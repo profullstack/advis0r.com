@@ -144,8 +144,18 @@ ${news.length ? "" : "\n(No recent news coverage was found; say so in missingDat
 }
 
 function timeoutMs(env: Record<string, string | undefined> = process.env): number {
-  const n = Number(env.C0MPUTE_CRYPTO_TIMEOUT_MS ?? env.C0MPUTE_ANALYSIS_TIMEOUT_MS);
-  return Number.isFinite(n) && n > 0 ? n : 120_000;
+  const n = Number(env.C0MPUTE_CRYPTO_TIMEOUT_MS);
+  // A background job the page polls for, so nobody blocks on it: give the
+  // small peer models room. Measured 2026-12-02: SOL-USD aborted at 120s.
+  return Number.isFinite(n) && n > 0 ? n : 240_000;
+}
+
+/** Provider errors can echo a masked key (sk-proj-****); never show that. */
+export function publicError(err: unknown): string {
+  return String((err as Error)?.message ?? err)
+    .replace(/\b(sk|ik|pk)[-_][A-Za-z0-9_*-]{6,}/g, "[key]")
+    .replace(/\*{4,}/g, "")
+    .slice(0, 200);
 }
 
 export const READY_TTL_MS = 60 * 60_000;
@@ -233,7 +243,7 @@ export class CryptoAiService {
     const promise = this.run(pair).then(
       (ai) => void this.cache.set(pair.symbol, { kind: "ready", ai, at: this.now() }),
       (err) => {
-        const error = String((err as Error)?.message ?? err).slice(0, 200);
+        const error = publicError(err);
         console.warn(`[crypto-ai] ${pair.symbol} failed: ${error}`);
         this.cache.set(pair.symbol, { kind: "failed", error, at: this.now() });
       },

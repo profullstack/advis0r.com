@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { CryptoAiService, FAILURE_COOLDOWN_MS, MAX_INFLIGHT, READY_TTL_MS, buildCryptoPrompt, type CryptoAiInput } from "../src/crypto/ai.ts";
+import { CryptoAiService, publicError, FAILURE_COOLDOWN_MS, MAX_INFLIGHT, READY_TTL_MS, buildCryptoPrompt, type CryptoAiInput } from "../src/crypto/ai.ts";
 import { getPair, SUPPORTED_PAIRS } from "../src/crypto/pairs.ts";
 import { renderCryptoPage } from "../src/crypto/page.ts";
 
@@ -115,4 +115,10 @@ describe("crypto page AI section", () => {
   test("no section when AI is not configured", () => {
     expect(renderCryptoPage(base, { appUrl: "https://x.test" })).not.toContain('id="ai-read"');
   });
+});
+
+test("publicError hides key fragments", () => {
+  const msg = publicError(new Error("openai: 401 Incorrect API key provided: sk-proj-abc123****************xyz"));
+  expect(msg).not.toContain("sk-proj");
+  expect(msg).toContain("[key]");
 });
