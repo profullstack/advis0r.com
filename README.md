@@ -128,6 +128,36 @@ curl "localhost:8080/api/discover?topic=AI%20infrastructure&limit=10"
 curl localhost:8080/crypto/BTC-USD   # crypto: see below
 ```
 
+## MCP server
+
+`POST /mcp` is a remote MCP server (Streamable HTTP, stateless, plain JSON
+responses), so agents and claude.ai connectors can use advis0r directly. Live at
+`https://advis0r.pwa.pit.world/mcp`; `GET /mcp` and `/.well-known/mcp.json`
+describe it. No auth.
+
+| Tool | What it returns |
+| --- | --- |
+| `get_stock_report {symbol}` | the stored report: price, score, confidence, technical score, classification, AI thesis/catalysts/risks, top 15 sources (no bars) |
+| `list_reports {sort, limit}` | every stored report, `recent`, `score` or `ticker`, up to 100 |
+| `discover {topic, horizon?, limit?}` | candidates for a theme, ranked by their stored report scores |
+| `lookup_ticker {q}` | company name to ticker, and whether a report exists |
+| `search_transcripts {q, limit?}` | full-text search over transcript segments |
+| `get_signals {ticker}` | extracted executive signals with quotes and sources |
+| `crypto_assets {}` | every crypto pair, live/idle |
+| `get_crypto_report {symbol}` | snapshot, technicals, technical score and caveats for BTC/USD (or BTC-USD) |
+
+Every tool is read-only and answers from stored data or the cached routes: a
+missing stock report is an error, never a rebuild, and nothing spends AI
+credits. Every result carries the disclaimer and `asOf`/`ageSeconds`, so an
+automated caller can see how stale it is. `tools/call` is throttled to 600 per
+IP per hour.
+
+```bash
+curl -s -X POST localhost:8080/mcp -H 'content-type: application/json' \
+  -H 'accept: application/json, text/event-stream' \
+  -d '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"get_stock_report","arguments":{"symbol":"WCC"}}}'
+```
+
 ## Crypto
 
 Crypto market data is served from **the same Alpaca account as equities** — the

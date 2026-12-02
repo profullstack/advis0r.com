@@ -5,6 +5,7 @@
     "": {
       "name": "transcript-search",
       "dependencies": {
+        "@modelcontextprotocol/sdk": "1.32.2",
         "@profullstack/affiliates": "0.3.0",
         "@profullstack/ai-providers": "0.3.2",
         "@profullstack/coinpay-onboard": "^0.5.1",
