@@ -42,7 +42,8 @@ import { COST_PER_ANALYSIS, refundCredits, spendCredits } from "./credits/ledger
 import { handleWatchlistRoute } from "./auth/watchlist.ts";
 import { handleDigestRoute } from "./digest/routes.ts";
 import { startDigestScheduler } from "./digest/run.ts";
-import { handleReportRoute } from "./reports/routes.ts";
+import { handleReportRoute, isWatching, REGENERATE_LIMIT } from "./reports/routes.ts";
+import { rateLimit } from "./auth/service.ts";
 import { loadReport, normalizeSymbol, saveReport } from "./reports/store.ts";
 import { handleLookupRoute } from "./symbols/routes.ts";
 import { handleResearchRoute } from "./research/routes.ts";
@@ -696,25 +697,47 @@ async function route(req: Request): Promise<Response> {
       if (p === "/api/analyze/stream") {
         const symbol = url.searchParams.get("symbol");
         if (!symbol) return json({ error: "missing ?symbol=" }, 400);
-        // Metered LLM path: signed in AND verified. Enforced here as well as in
-        // the UI — the client-side check is a courtesy, this is the control.
-        const guard = await requireUser(req, db, { requireVerified: true });
-        if (guard.failure) return guardResponse(guard.failure);
-        // Charge before doing the work. A failed analysis is refunded below, so
-        // a user is never billed for output they did not get.
-        const spend = await spendCredits(db, guard.user!.id, COST_PER_ANALYSIS, "analysis");
-        if (!spend.ok) {
-          return json({ error: spend.error, insufficientCredits: true, balance: spend.balance }, 402);
-        }
         const ticker = symbol.toUpperCase();
+        // `regen=1` is the analysis half of the report's ↻ Regenerate button.
+        // It runs on c0mpute only (our own network, about 5 micro-USD a job),
+        // so it is free to the user and never falls through to a paid vendor.
+        // Same gate as /api/report/regenerate: signed in, ticker on the user's
+        // watchlist, per-account throttle.
+        const regen = url.searchParams.get("regen") === "1";
+        let charged = false;
+        let guard: Awaited<ReturnType<typeof requireUser>>;
+        if (regen) {
+          guard = await requireUser(req, db);
+          if (guard.failure) return guardResponse(guard.failure);
+          if (!(await isWatching(db, guard.user!.id, ticker))) {
+            return json({ error: `Add ${ticker} to your watchlist to regenerate its report.`, watchlistRequired: true }, 403);
+          }
+          const limit = await rateLimit(db, `regen-ai:${guard.user!.id}`, REGENERATE_LIMIT);
+          if (!limit.allowed) {
+            return json({ error: `Too many regenerations. Try again in ${limit.retryAfterMinutes} minutes.` }, 429);
+          }
+        } else {
+          // Metered LLM path: signed in AND verified. Enforced here as well as in
+          // the UI — the client-side check is a courtesy, this is the control.
+          guard = await requireUser(req, db, { requireVerified: true });
+          if (guard.failure) return guardResponse(guard.failure);
+          // Charge before doing the work. A failed analysis is refunded below, so
+          // a user is never billed for output they did not get.
+          const spend = await spendCredits(db, guard.user!.id, COST_PER_ANALYSIS, "analysis");
+          if (!spend.ok) {
+            return json({ error: spend.error, insufficientCredits: true, balance: spend.balance }, 402);
+          }
+          charged = true;
+        }
         const requested = url.searchParams.get("provider");
         // `balanced` (Sonnet-tier) rather than `latest`: measured 44s vs 67s
         // on the same input, for an interactive path where latency is the
         // difference between a usable feature and a proxy timeout.
         const model = url.searchParams.get("model") ?? "balanced";
         const all = [...registry.ai.keys()].filter((k) => k !== "offline");
-        const order =
-          requested && requested !== "offline"
+        const order = regen
+          ? ["c0mpute"]
+          : requested && requested !== "offline"
             ? [requested, ...all.filter((x) => x !== requested)]
             : [config.ai.defaultProvider, ...all.filter((x) => x !== config.ai.defaultProvider)];
 
@@ -800,9 +823,9 @@ async function route(req: Request): Promise<Response> {
                 }
               }
               // Charged up front; nothing usable was produced, so give it back.
-              await refundCredits(db, guard.user!.id, COST_PER_ANALYSIS, "analysis");
+              if (charged) await refundCredits(db, guard.user!.id, COST_PER_ANALYSIS, "analysis");
               void emitTo(guard.user!.id, "analysis.failed", analysisFailedData(ticker, lastErr), `ticker:${ticker}`);
-              send("failed", { error: lastErr, elapsedMs: Date.now() - started, refunded: true });
+              send("failed", { error: lastErr, elapsedMs: Date.now() - started, refunded: charged });
             } finally {
               clearInterval(beat);
               try {

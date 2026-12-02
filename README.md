@@ -467,9 +467,11 @@ stays in the app's modal, one click away.
 In the app, watchlist rows link straight to `/stocks/<SYMBOL>`, so a ticker is
 somewhere you can send someone rather than a modal that leaves the URL alone.
 Discover cards still open the modal, which shows the snapshot age, a permalink,
-and — for watchlist tickers — a **↻ Regenerate** button. Regenerating refreshes the report's *data* and is free; re-running the
-LLM is the separate, credit-metered **Re-run AI** button, so a free action never
-silently spends a credit.
+and — for watchlist tickers — a **↻ Regenerate** button. Regenerating refreshes the report's data and then
+re-runs the analysis on **c0mpute only** (`/api/analyze/stream?regen=1`): free,
+same watchlist gate and throttle, and it never falls through to a paid vendor.
+The separate, credit-metered **Re-run AI** button tries c0mpute first and then
+Anthropic/OpenAI.
 
 ## The watchlist dashboard
 
