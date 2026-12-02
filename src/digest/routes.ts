@@ -130,6 +130,8 @@ function page(appUrl: string, body: string): Response {
       <meta name="viewport" content="width=device-width, initial-scale=1">
       <meta name="robots" content="noindex">
       <title>Email updates — advis0r.com</title>
+      <link rel="icon" href="/icon.svg" type="image/svg+xml">
+      <link rel="manifest" href="/manifest.webmanifest">
       <style>
         body{margin:0;background:#0a0e14;color:#d7dee8;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;display:flex;min-height:100vh;align-items:center;justify-content:center;padding:24px}
         .card{max-width:460px;background:#111823;border:1px solid #1c2430;border-radius:12px;padding:28px}
