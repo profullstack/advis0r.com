@@ -11,6 +11,7 @@
  *   GET /api/crypto/technicals?symbol=       -> deterministic indicators + score
  *   GET /api/crypto/report?symbol=           -> snapshot + technicals in one call
  *   GET /api/crypto/<PAIR>                   -> the same report, path form
+ *   GET /api/crypto/ai?symbol=               -> AI read (c0mpute first), cached 1h; "pending" while it runs
  *
  * The bare `/crypto/**` prefix is accepted as an alias for all of the above, so
  * both `/api/crypto/BTC-USD` and `/crypto/BTC-USD` resolve.
@@ -24,11 +25,12 @@ import { calculateIndicators, scoreTechnicalSetup } from "../technical/indicator
 import type { BarTimeframe, IndicatorConfig, MarketBar } from "../types.ts";
 import type { AlpacaCryptoClient } from "./client.ts";
 import { analyzeCrypto } from "./analysis.ts";
+import type { CryptoAiInput, CryptoAiService } from "./ai.ts";
 import { computePerformance } from "./performance.ts";
 import { SPARK_PERIODS, SparklineService, isSparkPeriod } from "./sparkline.ts";
 import type { CryptoFundamentalsClient } from "./fundamentals.ts";
 import { renderCryptoIndexPage, renderCryptoPage, renderMissingCryptoPage } from "./page.ts";
-import { SUPPORTED_PAIRS, getPair, lookupPairs, normalizePair, normalizePairs } from "./pairs.ts";
+import { SUPPORTED_PAIRS, getPair, lookupPairs, normalizePair, normalizePairs, type CryptoPair } from "./pairs.ts";
 
 const json = (body: unknown, status = 200, cacheSeconds = 0) =>
   new Response(JSON.stringify(body, null, 2), {
@@ -70,6 +72,7 @@ const RESERVED = new Set([
   "technicals",
   "report",
   "sparklines",
+  "ai",
 ]);
 
 export interface CryptoRouteDeps {
@@ -81,6 +84,8 @@ export interface CryptoRouteDeps {
   fundamentals?: CryptoFundamentalsClient;
   /** Compact price series for the grid cards. Optional. */
   sparklines?: SparklineService;
+  /** AI read per pair (c0mpute first). Optional: pages render without it. */
+  ai?: CryptoAiService;
 }
 
 /**
@@ -128,6 +133,8 @@ export async function handleCryptoRoute(
         return await sparklineRoute(url, deps);
       case "report":
         return await report(url.searchParams.get("symbol"), url, deps);
+      case "ai":
+        return aiRoute(url, deps);
     }
     // A pair: a page under /crypto/<PAIR>, the same data as JSON under
     // /api/crypto/<PAIR>.
@@ -579,6 +586,8 @@ async function report(
       // consumer never has to guess which vendor a number came from.
       fundamentals: funds ? { ...funds, source: "coingecko" } : null,
       caveats: computed?.caveats,
+      // Only what is already cached: the JSON report never waits on a model.
+      ai: deps.ai ? deps.ai.peek(pair.symbol) : undefined,
       generatedAt: new Date().toISOString(),
       disclaimer: CRYPTO_DISCLAIMER,
     },
@@ -681,6 +690,7 @@ async function pairPage(raw: string, deps: CryptoRouteDeps): Promise<Response> {
         performance: computePerformance(bars),
         fundamentals,
         orderbook,
+        ai: deps.ai ? deps.ai.peek(pair.symbol) : undefined,
         caveats: SCORE_CAVEATS,
         fetchedAt: new Date().toISOString(),
         marketError,
@@ -690,6 +700,46 @@ async function pairPage(raw: string, deps: CryptoRouteDeps): Promise<Response> {
     200,
     30,
   );
+}
+
+/**
+ * `/api/crypto/ai?symbol=SOL-USD` — the AI read for one pair. Answers at once:
+ * `ready` with the read, or `pending` after starting (or finding) a job; the
+ * page polls. Unauthenticated because cost is bounded by the service (one job
+ * per pair per hour, a few in flight at most).
+ */
+function aiRoute(url: URL, deps: CryptoRouteDeps): Response {
+  const s = single(url.searchParams.get("symbol"));
+  if ("error" in s) return s.error;
+  if (!deps.ai) return json({ status: "disabled", error: "AI analysis is not configured" }, 503);
+  const pair = getPair(s.pair)!;
+  const state = deps.ai.request(pair);
+  const code = state.status === "ready" || state.status === "failed" ? 200 : 202;
+  return json({ symbol: pair.symbol, ...state, disclaimer: CRYPTO_DISCLAIMER }, code);
+}
+
+/** The data the AI read is built on: the same feeds the page shows. */
+export async function gatherCryptoAiInput(pair: CryptoPair, deps: CryptoRouteDeps): Promise<CryptoAiInput> {
+  const start = new Date(Date.now() - TECHNICAL_LOOKBACK_DAYS * 86_400_000).toISOString();
+  const [snaps, bars, funds] = await Promise.all([
+    deps.client.getSnapshots([pair.symbol]),
+    deps.client.getBars({ symbols: [pair.symbol], timeframe: "1Day", start, end: new Date().toISOString() }),
+    deps.fundamentals ? deps.fundamentals.get(pair.base).catch(() => null) : Promise.resolve(null),
+  ]);
+  const snap = snaps[0];
+  const technical = bars.length >= 2 ? calculateIndicators(bars, deps.indicators) : undefined;
+  const technicalScore = technical ? scoreTechnicalSetup(technical, 2) : undefined;
+  const price = snap?.latestTrade?.price ?? snap?.dailyBar?.close ?? bars.at(-1)?.close ?? null;
+  return {
+    pair,
+    price,
+    changePct: snap ? change(snap)?.percent ?? null : null,
+    technical,
+    technicalScore,
+    analysis: analyzeCrypto(pair.symbol, pair.name, technical, technicalScore),
+    performance: bars.length ? computePerformance(bars) : undefined,
+    fundamentals: funds,
+  };
 }
 
 /** Daily bars -> deterministic indicators + score. Null when history is too thin. */

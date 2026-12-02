@@ -15,6 +15,7 @@ import { CRYPTO_DISCLAIMER } from "../compliance.ts";
 import { escapeHtml, escapeXml } from "../util/html.ts";
 import { absoluteTime, num, score, shell, sparkline } from "../reports/page.ts";
 import type { CryptoAnalysis } from "./analysis.ts";
+import type { CryptoAiRead, CryptoAiState } from "./ai.ts";
 import type { CryptoOrderbook, CryptoSnapshot } from "./client.ts";
 import type { AssetFundamentals } from "./fundamentals.ts";
 import type { CryptoPerformance } from "./performance.ts";
@@ -55,6 +56,8 @@ export interface CryptoPageData {
   fundamentals?: AssetFundamentals | null;
   /** Top of book, when the upstream returned one. */
   orderbook?: CryptoOrderbook;
+  /** Cached AI read state; undefined hides the section (AI not configured). */
+  ai?: CryptoAiState;
   caveats: readonly string[];
   fetchedAt: string;
   /** Set when market data could not be reached, so the page can say so. */
@@ -200,6 +203,38 @@ function analysisSection(a: CryptoAnalysis | null): string {
   </section>`;
 }
 
+/**
+ * The AI read. Server-rendered when a cached read exists (so a shared link and
+ * a crawler see it); otherwise a button that /crypto-ai.js wires to
+ * /api/crypto/ai, which renders the same markup client-side.
+ */
+export function aiReadBody(ai: CryptoAiRead): string {
+  const cited = ai.sources.filter((s) => s.cited);
+  const shown = cited.length ? cited : ai.sources;
+  return `<p class="rp-thesis">${e(ai.thesis)}</p>
+    ${ai.catalysts.length ? `<h3>Catalysts</h3>${chips(ai.catalysts, "pos", "▲")}` : ""}
+    ${ai.risks.length ? `<h3>Risks</h3>${chips(ai.risks, "neg", "▼")}` : ""}
+    ${ai.bullCase || ai.bearCase ? `<dl class="rp-grid">${ai.bullCase ? kv("Bull case", e(ai.bullCase), "pos") : ""}${ai.bearCase ? kv("Bear case", e(ai.bearCase), "neg") : ""}</dl>` : ""}
+    ${ai.missingData.length ? `<h3>What it could not see</h3><ul class="rp-gaps">${ai.missingData.map((x) => `<li>${e(x)}</li>`).join("")}</ul>` : ""}
+    ${shown.length ? `<h3>Sources</h3><ul class="rp-gaps">${shown.map((s) => `<li><a href="${e(s.url)}" rel="nofollow noopener" target="_blank">${e(s.title)}</a> <span class="dim">${e(s.publisher)}</span></li>`).join("")}</ul>` : ""}
+    <p class="rp-note">Written by ${e(ai.provider)} (${e(ai.model)}) at ${e(absoluteTime(ai.generatedAt))} from the figures above and recent coverage. Prose only: every number on this page is computed, not generated. Refreshes hourly.</p>`;
+}
+
+function aiSection(pair: CryptoPair, state: CryptoAiState | undefined): string {
+  if (!state) return "";
+  const ready = state.status === "ready" ? state.ai : null;
+  return `<section class="rp-section" id="ai-read" data-symbol="${e(pair.slug)}" data-status="${e(state.status)}">
+    <h2>AI read <span class="rp-badge conservative">c0mpute</span>
+      ${ready ? "" : `<button type="button" class="rp-regen" data-ai-run>Analyze with AI</button>`}</h2>
+    <div data-ai-body>${
+      ready
+        ? aiReadBody(ready)
+        : `<p class="rp-note">${state.status === "pending" ? "An AI read is being written on the c0mpute network now. This can take a minute or two." : "Ask the c0mpute network for a narrative read of " + e(pair.name) + ": what the indicators and recent news add up to. Free, cached for an hour."}</p>`
+    }</div>
+  </section>
+  ${ready ? "" : `<script src="/crypto-ai.js" defer></script>`}`;
+}
+
 export function renderCryptoPage(data: CryptoPageData, opts: CryptoPageOptions): string {
   const { pair, snapshot: s, technical: t, analysis } = data;
   const base = opts.appUrl.replace(/\/$/, "");
@@ -268,6 +303,8 @@ export function renderCryptoPage(data: CryptoPageData, opts: CryptoPageOptions):
 
   ${analysisSection(analysis)}
 
+  ${aiSection(pair, data.ai)}
+
   ${orderbookSection(data.orderbook)}
 
   <section class="rp-section">
@@ -289,7 +326,7 @@ export function renderCryptoPage(data: CryptoPageData, opts: CryptoPageOptions):
 
   <p class="rp-note">
     Prices from Alpaca's US crypto venue. Indicators computed locally from daily
-    bars — no model produces a number on this page. JSON for this pair:
+    bars — no model produces a number on this page; the AI read is prose only. JSON for this pair:
     <a href="/api/crypto/${e(pair.slug)}">/api/crypto/${e(pair.slug)}</a>.
   </p>
   <p class="rp-disclaimer">${e(CRYPTO_DISCLAIMER.replace(/\s+/g, " "))}</p>

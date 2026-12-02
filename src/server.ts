@@ -49,7 +49,8 @@ import { loadReport, normalizeSymbol, saveReport } from "./reports/store.ts";
 import { handleLookupRoute } from "./symbols/routes.ts";
 import { handleResearchRoute } from "./research/routes.ts";
 import { SerpClient } from "./research/serp.ts";
-import { cryptoDeepLinkRedirect, handleCryptoRoute } from "./crypto/routes.ts";
+import { cryptoDeepLinkRedirect, gatherCryptoAiInput, handleCryptoRoute, type CryptoRouteDeps } from "./crypto/routes.ts";
+import { CryptoAiService } from "./crypto/ai.ts";
 import { cryptoSitemapEntries } from "./crypto/page.ts";
 import { SUPPORTED_PAIRS } from "./crypto/pairs.ts";
 import { resolveOne } from "./symbols/lookup.ts";
@@ -147,13 +148,15 @@ const INDICATOR_CONFIG: IndicatorConfig = {
   relativeVolumePeriod: config.technical.relativeVolumePeriod,
 };
 
-const cryptoDeps = {
+const cryptoDeps: CryptoRouteDeps = {
   client: registry.crypto,
   indicators: INDICATOR_CONFIG,
   appUrl: config.appUrl,
   fundamentals: registry.cryptoFundamentals,
   sparklines: registry.cryptoSparklines,
 };
+// AI read per pair: c0mpute first, OpenAI/Anthropic fallback (src/crypto/ai.ts).
+cryptoDeps.ai = new CryptoAiService({ gather: (pair) => gatherCryptoAiInput(pair, cryptoDeps) });
 
 // Remote MCP server (POST /mcp): read-only tools over stored reports, the
 // transcript index and the cached crypto routes. See src/mcp/server.ts.
