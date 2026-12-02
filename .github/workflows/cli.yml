@@ -1,0 +1,50 @@
+# Build + test the public client CLI (@profullstack/advis0r) in packages/cli.
+#
+# Separate from test.yml on purpose: the CLI is a Node package with its own
+# lockfile and node:test suite, and the app's `bun test` is scoped to ./test
+# (bunfig.toml) so the two never pick up each other's files.
+name: cli
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "packages/cli/**"
+      - ".github/workflows/cli.yml"
+  pull_request:
+    paths:
+      - "packages/cli/**"
+      - ".github/workflows/cli.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: build + node --test (node ${{ matrix.node }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        node: [20, 22, 24]
+    defaults:
+      run:
+        working-directory: packages/cli
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+
+      - name: Install dependencies
+        run: npm ci --no-audit --no-fund
+
+      - name: Build + test
+        run: npm test
+
+      # What npm would publish: the bin must be in the tarball.
+      - name: Pack check
+        run: npm pack --dry-run 2>&1 | tee pack.txt && grep -q "dist/src/cli.js" pack.txt

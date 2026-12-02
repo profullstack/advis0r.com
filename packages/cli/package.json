@@ -1,0 +1,59 @@
+{
+  "name": "@profullstack/advis0r",
+  "version": "0.1.0",
+  "description": "advis0r.com from the terminal: stock and crypto research reports, discovery, transcript search and signals, an hqtui dashboard, and an MCP server for agents.",
+  "type": "module",
+  "license": "MIT",
+  "author": "Profullstack",
+  "homepage": "https://advis0r.pwa.pit.world",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/profullstack/advis0r.com.git",
+    "directory": "packages/cli"
+  },
+  "bugs": "https://github.com/profullstack/advis0r.com/issues",
+  "keywords": [
+    "stocks",
+    "crypto",
+    "research",
+    "cli",
+    "tui",
+    "mcp",
+    "advis0r"
+  ],
+  "bin": {
+    "advis0r": "dist/src/cli.js"
+  },
+  "main": "./dist/src/index.js",
+  "types": "./dist/src/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/src/index.d.ts",
+      "default": "./dist/src/index.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist/src",
+    "README.md"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "build": "rm -rf dist && tsc -p tsconfig.json && chmod +x dist/src/cli.js",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "npm run build && node --test dist/test/*.check.js",
+    "prepublishOnly": "npm test"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "@profullstack/hqtui": "^0.13.0",
+    "commander": "^15.1.0",
+    "zod": "^4.0.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "typescript": "^5.9.0"
+  }
+}

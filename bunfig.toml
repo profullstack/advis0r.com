@@ -1,2 +1,4 @@
 [test]
 preload = ["./test/setup.ts"]
+# Only the app suite. packages/cli has its own node:test suite (npm test there).
+root = "./test"
