@@ -822,6 +822,13 @@ async function route(req: Request): Promise<Response> {
                   send("provider_failed", { provider: prov, error: lastErr });
                 }
               }
+              // The analysis failed, but new coverage may have landed: rebuild the
+              // stored report anyway so /stocks/<SYMBOL> lists it.
+              if (news.documents > 0) {
+                getReport(ticker, { rebuild: true, generatedBy: guard.user!.id }).catch((err) =>
+                  console.error(`[report] refresh after failed analyze for ${ticker}: ${String(err).slice(0, 200)}`),
+                );
+              }
               // Charged up front; nothing usable was produced, so give it back.
               if (charged) await refundCredits(db, guard.user!.id, COST_PER_ANALYSIS, "analysis");
               void emitTo(guard.user!.id, "analysis.failed", analysisFailedData(ticker, lastErr), `ticker:${ticker}`);
@@ -1050,7 +1057,14 @@ async function route(req: Request): Promise<Response> {
       const reportResponse = await handleReportRoute(req, p, {
         db,
         appUrl: config.appUrl,
-        buildReport: tickerDetail,
+        // Regenerate pulls fresh coverage (RSS + free web search, deadlined)
+        // before the snapshot is built, so its Sources are current.
+        buildReport: async (sym: string) => {
+          await refreshTickerNews(db, config, sym, { deadlineMs: 20_000, maxAgeHours: 1 }).catch((err) =>
+            console.error(`[report] news refresh before rebuild failed for ${sym}: ${String(err).slice(0, 200)}`),
+          );
+          return tickerDetail(sym);
+        },
         suggest: (q) => resolveOne(db, q, { localOnly: false }),
         // Crypto pages are rendered live rather than stored, so they have no
         // report row to enumerate — they come from the static pair directory.

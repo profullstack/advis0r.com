@@ -28,6 +28,8 @@ export interface ArticleFetchResult {
   reason?: string;
   contentType?: string;
   raw?: string;
+  /** Publication date (YYYY-MM-DD) read from the page's own metadata, when it has one. */
+  publishedAt?: string;
 }
 
 /** robots.txt decisions, cached per host for the life of the process. */
@@ -133,6 +135,7 @@ export async function fetchArticle(
     const text = extractArticleText(raw);
     return {
       url,
+      publishedAt: extractPublishedDate(raw),
       ok: text.length > 0,
       text,
       paywalled: text.length === 0,
@@ -157,6 +160,33 @@ export async function fetchArticle(
  * Dependency-free by design: adding a headless browser or readability port for
  * this would be a large dependency for a job that three regexes do well enough.
  */
+/**
+ * The page's own publication date, for hits discovery could not date (web
+ * search results carry none). Reads, in order: article:published_time and
+ * similar meta tags, JSON-LD datePublished, then the first <time datetime>.
+ * Returns YYYY-MM-DD, or undefined when nothing plausible is found.
+ */
+export function extractPublishedDate(html: string): string | undefined {
+  const head = html.slice(0, 400_000);
+  const candidates: string[] = [];
+  for (const tag of head.match(/<meta\b[^>]*>/gi) ?? []) {
+    const key = /(?:property|name|itemprop)\s*=\s*["']([^"']+)["']/i.exec(tag)?.[1]?.toLowerCase();
+    if (!key || !/^(article:published_time|og:published_time|datepublished|pubdate|publishdate|date|dc\.date|parsely-pub-date|sailthru\.date)$/.test(key)) continue;
+    const content = /content\s*=\s*["']([^"']+)["']/i.exec(tag)?.[1];
+    if (content) candidates.push(content);
+  }
+  for (const m of head.matchAll(/"datePublished"\s*:\s*"([^"]+)"/g)) candidates.push(m[1]!);
+  const time = /<time\b[^>]*datetime\s*=\s*["']([^"']+)["']/i.exec(head)?.[1];
+  if (time) candidates.push(time);
+  const now = Date.now();
+  for (const c of candidates) {
+    const t = Date.parse(c);
+    // Plausible publication dates only: after 1995, not in the future.
+    if (Number.isFinite(t) && t > 788_918_400_000 && t <= now + 86_400_000) return new Date(t).toISOString().slice(0, 10);
+  }
+  return undefined;
+}
+
 export function extractArticleText(html: string): string {
   const fromLd = extractJsonLdBody(html);
   if (fromLd && fromLd.length > 400) return fromLd;

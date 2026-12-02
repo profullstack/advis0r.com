@@ -1,6 +1,7 @@
 /**
  * Provider registry — constructs concrete providers from config (PRD §21, §22).
  */
+import { webSearchUrlFromEnv } from "./providers/news/websearch.ts";
 import type { AppConfig } from "./config.ts";
 import { AlpacaClient } from "./providers/alpaca.ts";
 import { AlpacaCryptoClient } from "./crypto/client.ts";
@@ -67,6 +68,7 @@ export function buildRegistry(config: AppConfig) {
   // it: it requires tickers to be meaningful and can spend metered search
   // credits, so it runs only when explicitly asked for (`transcripts news`).
   const news = new NewsProvider({
+    webSearchUrl: webSearchUrlFromEnv(),
     downloadsDir: config.downloadsDir,
     valueSerpKey: config.secrets.valueSerpApiKey,
   });

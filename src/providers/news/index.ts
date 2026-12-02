@@ -26,6 +26,7 @@ import { fetchArticle } from "./article.ts";
 import { bingNewsFeed, fetchFeed, googleNewsFeed, yahooTickerFeed, WIRE_FEEDS } from "./rss.ts";
 import { isPromotionalHost, tierFor } from "./tiers.ts";
 import { ValueSerpNewsClient, type NewsHit } from "./valueserp.ts";
+import { webSearchNews } from "./websearch.ts";
 
 export interface NewsProviderOptions {
   downloadsDir: string;
@@ -50,6 +51,11 @@ export interface NewsProviderOptions {
    * take the first places in it, so the feeds only add what this did not.
    */
   discover?: (ticker: string, from?: string) => Promise<NewsHit[]>;
+  /**
+   * Free web search for news (our own pit.world search), on by default where
+   * the caller passes webSearchUrlFromEnv(). "" or undefined turns it off.
+   */
+  webSearchUrl?: string;
 }
 
 /**
@@ -164,7 +170,18 @@ export class NewsProvider extends BaseTranscriptProvider {
         /* best effort */
       }
 
-      // 3. Keyless Google News query. Broadest recall, but its links are
+      // 3. Free web search (pit.world). Finds coverage the RSS feeds miss:
+      // publisher and investor-relations pages, trade press. Undated here;
+      // download() reads the date from the page.
+      if (this.options.webSearchUrl) {
+        try {
+          hits.push(...(await webSearchNews(this.options.webSearchUrl, `${q} news`, ticker)));
+        } catch {
+          /* best effort */
+        }
+      }
+
+      // 4. Keyless Google News query. Broadest recall, but its links are
       // interstitials that serve a JavaScript redirect, so these documents
       // usually land headline-only.
       try {
@@ -174,7 +191,7 @@ export class NewsProvider extends BaseTranscriptProvider {
         /* best effort */
       }
 
-      // 4. Metered ValueSERP — richer, dated, and already paid for.
+      // 5. Metered ValueSERP — richer, dated, and already paid for.
       if (this.serp.configured) {
         try {
           hits.push(...(await this.serp.search(q, asOf)));
@@ -273,6 +290,8 @@ export class NewsProvider extends BaseTranscriptProvider {
       contentType: result.contentType ?? "text/plain",
       checksum,
       fetchedAt: new Date().toISOString(),
+      // Web search hits arrive undated; the page itself usually says when it was published.
+      publishedAt: document.publishedAt ?? result.publishedAt,
       meta: { ...(document.meta ?? {}), fetchReason: result.reason, httpStatus: result.status },
     };
   }

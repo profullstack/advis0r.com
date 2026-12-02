@@ -18,6 +18,7 @@
  *     the feeds are doing. Ingestion that overruns keeps running and its
  *     documents land for next time; it just stops holding up this analysis.
  */
+import { webSearchUrlFromEnv } from "../providers/news/websearch.ts";
 import type { Client } from "@libsql/client";
 import type { AppConfig } from "../config.ts";
 import { NewsProvider } from "../providers/news/index.ts";
@@ -120,6 +121,7 @@ export async function refreshTickerNews(
   const sinceDays = Math.max(1, Math.ceil((Date.now() - Date.parse(from)) / 86_400_000));
 
   const provider = new NewsProvider({
+    webSearchUrl: webSearchUrlFromEnv(),
     downloadsDir: config.downloadsDir,
     // Deliberately blank unless asked: RSS discovery is free, ValueSERP is not,
     // and this runs on a user-facing click.
