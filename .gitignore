@@ -24,3 +24,7 @@ build/
 *.log
 .idea/
 .vscode/
+
+# Desktop build output (apps/desktop)
+apps/desktop/release/
+apps/desktop/resources/cli/

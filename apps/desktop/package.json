@@ -1,0 +1,29 @@
+{
+  "name": "advis0r-desktop",
+  "productName": "advis0r",
+  "version": "0.1.0",
+  "private": true,
+  "description": "advis0r desktop: stock and crypto research from advis0r.pwa.pit.world, with the advis0r CLI bundled.",
+  "homepage": "https://advis0r.pwa.pit.world",
+  "author": {
+    "name": "Profullstack, Inc.",
+    "email": "hello@profullstack.com"
+  },
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/profullstack/advis0r.com.git"
+  },
+  "main": "src/main.cjs",
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test test/*.test.cjs",
+    "cli": "node scripts/bundle-cli.mjs",
+    "package": "node scripts/bundle-cli.mjs && electron-builder --config electron-builder.yml --publish never",
+    "package:linux": "node scripts/bundle-cli.mjs && electron-builder --config electron-builder.yml --linux AppImage deb tar.gz --publish never"
+  },
+  "devDependencies": {
+    "electron": "^45.6.0",
+    "electron-builder": "^26.18.0"
+  }
+}

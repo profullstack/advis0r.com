@@ -1,0 +1,92 @@
+appId: com.profullstack.advis0r
+productName: advis0r
+copyright: Copyright 2026 Profullstack, Inc.
+# Releases are attached by .github/workflows/desktop.yml (gh release upload),
+# never by electron-builder itself.
+publish: []
+# The main process is plain CommonJS with no runtime dependencies, so there is
+# nothing in node_modules to pack or rebuild.
+npmRebuild: false
+buildDependenciesFromSource: false
+directories:
+  buildResources: resources
+  output: release
+files:
+  - src/**/*
+  - resources/icon.png
+  - package.json
+# The advis0r CLI, staged in resources/cli by scripts/bundle-cli.mjs. Outside
+# the asar so Electron-as-Node can load it:
+#   ELECTRON_RUN_AS_NODE=1 <app> resources/cli/dist/src/cli.js
+# The .deb links resources/cli/advis0r as /usr/bin/advis0r (after-install.sh);
+# install.sh writes a ~/.local/bin/advis0r shim for every other install.
+extraResources:
+  - from: resources/cli
+    to: cli
+    filter:
+      - "**/*"
+  # electron-builder silently drops node_modules from an extraResources tree
+  # (even with an explicit node_modules/** filter); the CLI then resolves the
+  # wrong commander, or none, at run time. Copying it as its own entry works.
+  - from: resources/cli/node_modules
+    to: cli/node_modules
+    filter:
+      - "**/*"
+  - from: resources/launch.sh
+    to: launch.sh
+  - from: resources/icon.png
+    to: icon.png
+artifactName: advis0r-${version}-${os}-${arch}.${ext}
+linux:
+  # Not "advis0r": the deb links /usr/bin/<executable>, and /usr/bin/advis0r
+  # is the CLI.
+  executableName: advis0r-desktop
+  target:
+    - AppImage
+    - deb
+    - tar.gz
+  icon: resources/icon.png
+  category: Office
+  maintainer: Profullstack, Inc. <hello@profullstack.com>
+  synopsis: Stock and crypto research, with the advis0r CLI
+  description: The advis0r desktop app (advis0r.pwa.pit.world) with the advis0r CLI and MCP server bundled.
+  desktop:
+    entry:
+      Name: advis0r
+      Keywords: stocks;crypto;research;finance;advis0r;
+deb:
+  # From diskpush/c0mpute: resources/after-install.sh explains the Chromium
+  # sandbox fix; ours also links the bundled CLI as /usr/bin/advis0r.
+  afterInstall: resources/after-install.sh
+  afterRemove: resources/after-remove.sh
+  depends:
+    - libgtk-3-0
+    - libnotify4
+    - libnss3
+    - libxss1
+    - libxtst6
+    - xdg-utils
+    - libatspi2.0-0
+    - libuuid1
+    - libsecret-1-0
+    - libgbm1
+    - libasound2t64 | libasound2
+# Signing: unsigned until certificates exist. electron-builder signs and
+# notarizes from env (CSC_LINK / CSC_KEY_PASSWORD, APPLE_API_KEY / _ID /
+# _ISSUER, WIN_CSC_LINK) when they are set in the release workflow.
+mac:
+  category: public.app-category.finance
+  target:
+    - dmg
+    - zip
+  icon: resources/icon.png
+win:
+  target:
+    - nsis
+  icon: resources/icon.png
+nsis:
+  oneClick: false
+  allowToChangeInstallationDirectory: true
+  shortcutName: advis0r
+  uninstallDisplayName: advis0r
+  createDesktopShortcut: always
