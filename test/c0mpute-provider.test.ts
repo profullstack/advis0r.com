@@ -1,7 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import { buildRegistry } from "../src/registry.ts";
 import { loadConfig } from "../src/config.ts";
-import { c0mputeEnabled, C0mputeAnalysisProvider, parseAnalysis, repairForRequest } from "../src/providers/c0mpute.ts";
+import { c0mputeEnabled, C0mputeAnalysisProvider, mergeNarrative, parseAnalysis, parseNarrative } from "../src/providers/c0mpute.ts";
+import { OfflineAnalysisProvider } from "../src/providers/offline.ts";
 import type { AnalysisRequest } from "../src/types.ts";
 
 describe("c0mpute analysis provider", () => {
@@ -25,36 +26,39 @@ describe("c0mpute analysis provider", () => {
     expect(models[0]?.provider).toBe("c0mpute");
   });
 
-  // Prod 2026-12-02 (WCC): c0mpute output had no asOf and a horizonQuarters
-  // that was neither 1 nor 2, so every run failed validation.
-  test("repairs what small c0mpute models get wrong, from the request", () => {
-    const request = { ticker: "WCC", topic: "WCC", asOf: "2026-12-02T00:00:00.000Z", horizonQuarters: 2, model: "balanced", evidence: [] } as AnalysisRequest;
-    const scen = (p: unknown) => ({ probability: p, assumptions: "one", expectedCatalysts: null, invalidationConditions: [] });
-    const raw = {
-      ticker: "wcc", horizonQuarters: "6 months", thesis: "Distribution margins hold.",
-      catalystSummary: ["data centers"], riskSummary: "tariffs",
-      catalystScore: "70", managementCredibilityScore: 60, executionScore: 0.55, financialQualityScore: 64,
-      valuationScore: 50, marketAttentionScore: 40, dilutionRiskScore: 10, liquidityRiskScore: 5,
-      overallScore: 62, confidence: "55%",
-      bullCase: scen(30), baseCase: scen("0.5"), bearCase: scen(0.2),
-    };
-    expect(() => parseAnalysis(raw)).toThrow();
-    const a = parseAnalysis(repairForRequest(raw, request));
-    expect(a.ticker).toBe("WCC");
-    expect(a.asOf).toBe(request.asOf);
-    expect(a.horizonQuarters).toBe(2);
-    expect(a.companyName).toBe("WCC");
-    expect(a.catalystScore).toBe(70);
-    expect(a.executionScore).toBe(55);
-    expect(a.confidence).toBe(55);
-    expect(a.bullCase.probability).toBeCloseTo(0.3);
-    expect(a.bullCase.name).toBe("bull");
-    expect(a.bullCase.expectedCatalysts).toEqual([]);
-    expect(a.evidenceIds).toEqual([]);
+  // Prod 2026-12-02 (WCC): asked for the full schema, the 4B peer model sent
+  // this shape instead. The narrative reader takes it; scores never come from it.
+  const prodAnswer = {
+    ticker: "WCC",
+    companyName: "WESCO International, Inc.",
+    analysis: "WESCO International is positioned in AI infrastructure through data center demand, with a neutral technical trend and an RSI near 53.",
+    score: 84,
+    evidenceIds: ["news:a", "mkt:WCC:x", "made-up-id"],
+  };
+
+  test("reads the narrative from a small model's own key names", () => {
+    const n = parseNarrative(prodAnswer);
+    expect(n.thesis).toContain("WESCO");
+    expect(n.catalysts).toEqual([]);
+    expect(n.evidenceIds).toContain("news:a");
+    expect(() => parseNarrative({ thesis: "too short" })).toThrow();
+    expect(() => parseNarrative("not an object")).toThrow();
+    expect(parseNarrative({ thesis: prodAnswer.analysis, risks: "tariffs; leverage", bullCase: { assumptions: ["data centers"] } }).risks).toEqual(["tariffs", "leverage"]);
   });
 
-  test("never invents a thesis", () => {
-    const request = { ticker: "X", topic: "X", asOf: "2026-12-02", horizonQuarters: 1, model: "m", evidence: [] } as AnalysisRequest;
-    expect(() => parseAnalysis(repairForRequest({ overallScore: 50 }, request))).toThrow();
+  test("scores stay deterministic; only the narrative is laid over", async () => {
+    const request = { ticker: "WCC", topic: "WCC", asOf: "2026-12-02T00:00:00.000Z", horizonQuarters: 2, model: "m", evidence: [
+      { id: "news:a", kind: "news", ticker: "WCC", text: "positive data center demand", hash: "h1", observedAt: "2026-12-01" },
+      { id: "mkt:WCC:x", kind: "market", ticker: "WCC", text: "price 200", hash: "h2", observedAt: "2026-12-01" },
+    ] } as AnalysisRequest;
+    const base = (await new OfflineAnalysisProvider().analyze(request)).analysis;
+    const merged = parseAnalysis(mergeNarrative(base, parseNarrative({ ...prodAnswer, catalysts: ["data centers"], bullCase: "Demand holds." }), new Set(request.evidence.map((e) => e.id))));
+    expect(merged.overallScore).toBe(base.overallScore);
+    expect(merged.confidence).toBe(base.confidence);
+    expect(merged.thesis).toBe(prodAnswer.analysis);
+    expect(merged.catalystSummary).toEqual(["data centers"]);
+    expect(merged.bullCase.assumptions[0]).toBe("Demand holds.");
+    expect(merged.evidenceIds).toContain("news:a");
+    expect(merged.evidenceIds).not.toContain("made-up-id");
   });
 });
