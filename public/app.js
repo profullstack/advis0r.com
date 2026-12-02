@@ -1068,7 +1068,7 @@ function analysisBlock(d) {
   const head = ai
     ? `<span class="badge audio">✨ AI · ${esc(ai.provider)}:${esc(ai.model)}</span>`
     : `<span class="badge conservative">offline · deterministic</span>`;
-  // No fixed provider: the server tries OpenAI first, falls back to Anthropic.
+  // No fixed provider: the server tries c0mpute first, then Anthropic/OpenAI.
   const btn = providers.length
     ? `<button class="sharpen-btn" data-sharpen="${esc(d.ticker)}">${
         !authState.user ? "✨ Sharpen with AI — free with an account" : ai ? "↻ Re-run AI" : "✨ Sharpen with AI"
@@ -1092,14 +1092,15 @@ function analysisBlock(d) {
 /* Streams the analysis over SSE and shows each pipeline stage as it happens.
    The previous version rendered an untimed spinner, so a slow model call, a
    schema-validation failure and an edge-proxy 502 were indistinguishable. */
-function sharpen(ticker) {
+function sharpen(ticker, opts = {}) {
   const sec = document.getElementById("ai-analysis-section");
   if (!sec) return;
+  const regen = !!opts.regen;
   // Client-side courtesy check — the server enforces this regardless. Prompting
   // here avoids opening an EventSource that can only fail, since EventSource
   // cannot read a 401 body.
   if (!authState.user) { sec.innerHTML = aiPromo(ticker); return; }
-  if (!authState.user.emailVerified) { sec.innerHTML = aiVerifyPrompt(); return; }
+  if (!regen && !authState.user.emailVerified) { sec.innerHTML = aiVerifyPrompt(); return; }
   const started = Date.now();
   const lines = [];
 
@@ -1125,7 +1126,8 @@ function sharpen(ticker) {
   // Keeps the elapsed counter honest during the long model call.
   const tick = setInterval(() => paint("running"), 1000);
 
-  const es = new EventSource(`/api/analyze/stream?symbol=${encodeURIComponent(ticker)}`);
+  // regen: the ↻ Regenerate button's analysis step, c0mpute only and free.
+  const es = new EventSource(`/api/analyze/stream?symbol=${encodeURIComponent(ticker)}${regen ? "&regen=1" : ""}`);
   const stop = () => { clearInterval(tick); es.close(); };
 
   es.addEventListener("status", (e) => {
@@ -1155,7 +1157,7 @@ function sharpen(ticker) {
     window.dispatchEvent(new CustomEvent("advis0r:credits-changed"));
     const msg = JSON.parse(e.data).error || "analysis failed";
     step(msg, { bad: true });
-    paint(`Sharpen failed: ${String(msg).slice(0, 200)}`);
+    paint(`${regen ? "c0mpute analysis" : "Sharpen"} failed: ${String(msg).slice(0, 200)}`);
   });
   // Transport failure (proxy timeout, dropped connection) — EventSource fires
   // onerror with no data, which is exactly the 502 case the user hit.
@@ -1195,7 +1197,7 @@ function reportMetaHtml(d) {
   const ticker = d.ticker;
   const watching = myTickers.has(ticker);
   const regen = watching
-    ? `<button class="rp-regen" data-regen="${esc(ticker)}" title="Rebuild this report from live market data">↻ Regenerate</button>`
+    ? `<button class="rp-regen" data-regen="${esc(ticker)}" title="Rebuild this report from live market data and re-run the analysis on c0mpute">↻ Regenerate</button>`
     : authState.user
       ? `<span class="rp-hint">Add to your watchlist to regenerate</span>`
       : "";
@@ -1221,8 +1223,10 @@ async function regenerateReport(ticker) {
     });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(data.error || `Regenerate failed (${res.status})`);
-    // The response *is* the fresh report, so re-render from it directly.
+    // The response *is* the fresh report, so re-render from it directly,
+    // then re-run the analysis on c0mpute so the thesis is as fresh as the data.
     renderDetail(data);
+    sharpen(ticker, { regen: true });
   } catch (e) {
     if (el) el.innerHTML = `<span class="rp-hint bad">${esc(e.message)}</span>`;
   }
