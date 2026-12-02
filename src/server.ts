@@ -16,13 +16,14 @@
  *   GET /api/tickers                     -> tickers present in the index
  *   GET /api/discover?topic=..&provider= -> ranked watchlist (offline by default)
  *   GET /crypto/**                       -> crypto market data (see src/crypto/routes.ts)
+ *   POST /mcp                            -> remote MCP server (see src/mcp/server.ts)
  *   GET /*                               -> static assets / SPA shell
  */
 import { join, normalize } from "node:path";
 import { createGateway } from "@profullstack/x402-gateway";
 import { loadConfig } from "./config.ts";
 import { getDb, migrate } from "./db/index.ts";
-import { segmentsMatch } from "./db/fts.ts";
+import { candidateTickers, searchSegments, tickerSignals } from "./db/queries.ts";
 import { buildRegistry, getAiProvider } from "./registry.ts";
 import { analyzeTicker } from "./pipeline/analyze.ts";
 import { refreshTickerNews } from "./pipeline/news-refresh.ts";
@@ -58,6 +59,7 @@ import { footerHtml } from "@profullstack/footer";
 import { createHub, emitTo, reportUrl, setHub, storeFor } from "./webhooks/hub.ts";
 import { webhooksRoute } from "./webhooks/routes.ts";
 import { handlePlayerRoute } from "./player-bundle.ts";
+import { handleMcpRoute } from "./mcp/server.ts";
 
 const config = loadConfig();
 const db = getDb(config);
@@ -144,6 +146,18 @@ const INDICATOR_CONFIG: IndicatorConfig = {
   atrPeriod: config.technical.atrPeriod,
   relativeVolumePeriod: config.technical.relativeVolumePeriod,
 };
+
+const cryptoDeps = {
+  client: registry.crypto,
+  indicators: INDICATOR_CONFIG,
+  appUrl: config.appUrl,
+  fundamentals: registry.cryptoFundamentals,
+  sparklines: registry.cryptoSparklines,
+};
+
+// Remote MCP server (POST /mcp): read-only tools over stored reports, the
+// transcript index and the cached crypto routes. See src/mcp/server.ts.
+const mcpDeps = { db, appUrl: config.appUrl, crypto: cryptoDeps };
 
 /** Full detail for one ticker: facts, quote, technicals, bars, signals, analysis. */
 async function tickerDetail(symbol: string): Promise<Record<string, unknown>> {
@@ -438,28 +452,6 @@ async function serveStatic(pathname: string): Promise<Response> {
   return json({ error: "not found" }, 404);
 }
 
-async function candidateTickers(topic: string | null, limit: number): Promise<string[]> {
-  try {
-    const match = topic ? segmentsMatch(db, topic) : null;
-    if (match) {
-      const rs = await db.execute({
-        sql: `SELECT DISTINCT ticker FROM segments_fts WHERE ${match.where} LIMIT ?`,
-        args: [match.arg, limit],
-      });
-      const t = rs.rows.map((r) => String(r.ticker)).filter(Boolean);
-      if (t.length) return t;
-    }
-    const rs = await db.execute({
-      sql: `SELECT ticker, COUNT(*) n FROM signals WHERE COALESCE(is_boilerplate, 0) = 0
-            GROUP BY ticker ORDER BY n DESC LIMIT ?`,
-      args: [limit],
-    });
-    return rs.rows.map((r) => String(r.ticker)).filter(Boolean);
-  } catch {
-    return [];
-  }
-}
-
 /**
  * Training crawlers (GPTBot, ClaudeBot, CCBot, meta-externalagent, Bytespider,
  * Applebot-Extended) pay by the day over x402 (@profullstack/x402-gateway).
@@ -557,6 +549,9 @@ async function route(req: Request): Promise<Response> {
     try {
       if (p === "/health") return json({ ok: true });
 
+      const mcpResponse = await handleMcpRoute(req, p, mcpDeps);
+      if (mcpResponse) return mcpResponse;
+
       const pairRedirect = cryptoDeepLinkRedirect(p, url, config.appUrl);
       if (pairRedirect) return pairRedirect;
 
@@ -596,6 +591,8 @@ async function route(req: Request): Promise<Response> {
             "GET /api/digest": "your watchlist email frequency (requires sign-in)",
             "POST /api/digest": "set frequency: daily | weekly | off",
             "GET /crypto": "crypto market data index — every crypto route is namespaced under /crypto/**",
+            "POST /mcp":
+              "remote MCP server (Streamable HTTP, stateless JSON): get_stock_report, list_reports, discover, lookup_ticker, search_transcripts, get_signals, crypto_assets, get_crypto_report. GET /mcp or /.well-known/mcp.json describes it",
           },
           disclaimer: DISCLAIMER,
         });
@@ -637,27 +634,7 @@ async function route(req: Request): Promise<Response> {
         const q = url.searchParams.get("q");
         if (!q) return json({ error: "missing ?q=" }, 400);
         const limit = Math.min(50, Number(url.searchParams.get("limit") ?? 20) || 20);
-        const match = segmentsMatch(db, q);
-        let rows: any[] = [];
-        if (match) {
-          const rs = await db.execute({
-            sql: `SELECT text, speaker, ticker, event_date FROM segments_fts
-                  WHERE ${match.where} LIMIT ?`,
-            args: [match.arg, limit],
-          });
-          rows = rs.rows;
-        }
-        // Fallback: substring scan when FTS finds nothing (e.g. rare tokens).
-        if (rows.length === 0) {
-          const rs = await db.execute({
-            sql: `SELECT s.text AS text, s.speaker AS speaker, t.primary_ticker AS ticker,
-                         t.event_date AS event_date
-                  FROM transcript_segments s JOIN transcripts t ON t.id = s.transcript_id
-                  WHERE s.text LIKE ? LIMIT ?`,
-            args: [`%${q.replace(/[%_]/g, "")}%`, limit],
-          });
-          rows = rs.rows;
-        }
+        const rows = await searchSegments(db, q, limit);
         return json({ query: q, results: rows });
       }
 
@@ -930,15 +907,8 @@ async function route(req: Request): Promise<Response> {
       if (p === "/api/signals") {
         const ticker = url.searchParams.get("ticker");
         if (!ticker) return json({ error: "missing ?ticker=" }, 400);
-        const rs = await db.execute({
-          sql: `SELECT ticker, signal_type, direction, strength, specificity, quote,
-                       event_date, source_url, source_tier, speaker, speaker_title,
-                       provenance, start_ms
-                FROM signals WHERE ticker = ? AND COALESCE(is_boilerplate, 0) = 0
-                ORDER BY event_date DESC LIMIT 200`,
-          args: [ticker.toUpperCase()],
-        });
-        return json({ ticker: ticker.toUpperCase(), signals: rs.rows, disclaimer: DISCLAIMER });
+        const signals = await tickerSignals(db, ticker);
+        return json({ ticker: ticker.toUpperCase(), signals, disclaimer: DISCLAIMER });
       }
 
       if (p === "/api/discover") {
@@ -946,7 +916,7 @@ async function route(req: Request): Promise<Response> {
         const provider = url.searchParams.get("provider") ?? "offline";
         const horizon = (Number(url.searchParams.get("horizon")) === 1 ? 1 : 2) as 1 | 2;
         const limit = Math.min(25, Number(url.searchParams.get("limit") ?? 10) || 10);
-        const tickers = await candidateTickers(topic, limit);
+        const tickers = await candidateTickers(db, topic, limit);
         const ranked: RankedCandidate[] = [];
         for (const ticker of tickers) {
           try {
@@ -1033,13 +1003,7 @@ async function route(req: Request): Promise<Response> {
 
       // Crypto (/crypto/** and /api/crypto/**). Ahead of the report routes and
       // the SPA fallback so /crypto/BTC-USD is never answered with index.html.
-      const cryptoResponse = await handleCryptoRoute(req, p, {
-        client: registry.crypto,
-        indicators: INDICATOR_CONFIG,
-        appUrl: config.appUrl,
-        fundamentals: registry.cryptoFundamentals,
-        sparklines: registry.cryptoSparklines,
-      });
+      const cryptoResponse = await handleCryptoRoute(req, p, cryptoDeps);
       if (cryptoResponse) return cryptoResponse;
 
       // Stored report pages (/ticker/<SYMBOL>, /reports) and the regenerate
