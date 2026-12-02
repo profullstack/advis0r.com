@@ -1,0 +1,52 @@
+# Cheap PR check for apps/desktop: unit tests, the CLI bundle, an unpacked
+# Linux x64 build (no installers), and the bundled CLI run on Electron's Node.
+# Full packaging for every OS runs from desktop.yml on a desktop-v* tag.
+name: desktop check
+
+on:
+  pull_request:
+    paths:
+      - "apps/desktop/**"
+      - ".github/workflows/desktop-check.yml"
+      - ".github/workflows/desktop.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  linux-x64:
+    name: desktop linux-x64 build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: apps/desktop
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Install
+        run: npm ci --no-audit --no-fund
+
+      - name: Test
+        run: npm test
+
+      - name: Installer syntax
+        run: sh -n install.sh && bash -n resources/launch.sh
+
+      - name: Bundle the CLI
+        run: node scripts/bundle-cli.mjs
+
+      - name: Package (unpacked, linux x64)
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: "false"
+        run: npx electron-builder --config electron-builder.yml --linux dir --x64 --publish never
+
+      - name: Bundled CLI runs on Electron's Node
+        run: |
+          set -eu
+          ELECTRON_RUN_AS_NODE=1 release/linux-unpacked/advis0r-desktop release/linux-unpacked/resources/cli/dist/src/cli.js --version
+          release/linux-unpacked/resources/cli/advis0r --help | head -n 5

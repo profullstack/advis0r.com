@@ -1,0 +1,171 @@
+# advis0r desktop (apps/desktop): Electron with the advis0r CLI bundled in
+# resources/cli. Builds on a desktop-v* tag (or by hand) and attaches every
+# package straight to the GitHub release.
+#
+# No upload-artifact anywhere, on purpose: Actions artifact storage is what got
+# the org billed and locked (2026-11-14). Release assets are free; a manual run
+# without a tag builds and smoke-tests only, and keeps nothing.
+#
+# Signing: unsigned on macOS and Windows until certificates exist (the house
+# convention, as c0mpute and threatcrush). electron-builder signs and notarizes
+# from env (CSC_LINK / CSC_KEY_PASSWORD, APPLE_API_KEY / _ID / _ISSUER,
+# WIN_CSC_LINK) once those secrets are set and wired in here.
+name: desktop
+
+on:
+  push:
+    tags: ["desktop-v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Existing desktop-vX.Y.Z tag to build and publish (empty: build and smoke-test only)"
+        required: false
+        default: ""
+
+permissions:
+  contents: write
+
+concurrency:
+  group: desktop-${{ github.event.inputs.tag || github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    name: prepare release
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      tag: ${{ steps.v.outputs.tag }}
+      version: ${{ steps.v.outputs.version }}
+      publish: ${{ steps.v.outputs.publish }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: v
+        env:
+          INPUT_TAG: ${{ github.event.inputs.tag }}
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          set -eu
+          tag="${INPUT_TAG:-}"
+          if [ -z "$tag" ] && [ "$REF_TYPE" = tag ]; then tag="$REF_NAME"; fi
+          if [ -n "$tag" ]; then
+            case "$tag" in desktop-v*) ;; *) echo "tag must look like desktop-vX.Y.Z, got $tag" >&2; exit 1 ;; esac
+            version="${tag#desktop-v}"
+            publish=true
+          else
+            version="$(node -p 'require("./apps/desktop/package.json").version')"
+            publish=false
+          fi
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "publish=$publish" >> "$GITHUB_OUTPUT"
+          echo "tag=$tag version=$version publish=$publish"
+      - name: Create the release
+        if: steps.v.outputs.publish == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.v.outputs.tag }}
+          VERSION: ${{ steps.v.outputs.version }}
+        run: |
+          set -eu
+          gh release view "$TAG" >/dev/null 2>&1 && { echo "release $TAG exists"; exit 0; }
+          cat > notes.md <<EOF
+          advis0r desktop $VERSION, with the advis0r CLI bundled.
+
+          Install (Linux and macOS; a headless box gets the CLI only):
+
+              curl -fsSL https://raw.githubusercontent.com/profullstack/advis0r.com/main/apps/desktop/install.sh | sh
+
+          - Linux: AppImage, .deb (links /usr/bin/advis0r), or tar.gz (x64, arm64)
+          - macOS: .dmg or .zip (x64, arm64). Unsigned: run \`xattr -dr com.apple.quarantine /Applications/advis0r.app\` if macOS refuses to open it.
+          - Windows: the -win-x64.exe installer. Unsigned: SmartScreen asks once.
+          - CLI only: advis0r-cli-$VERSION.tar.gz (Node 20+), or \`npm i -g @profullstack/advis0r\`.
+          EOF
+          gh release create "$TAG" --verify-tag --title "advis0r desktop $VERSION" --notes-file notes.md --latest=false
+
+  build:
+    name: build ${{ matrix.name }}
+    needs: prepare
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Both arches from one runner per OS: the app has no native modules,
+          # so electron-builder only has to fetch the other arch's Electron.
+          - name: linux
+            os: ubuntu-latest
+            builder: --linux AppImage deb tar.gz --x64 --arm64
+          - name: mac
+            os: macos-latest
+            builder: --mac dmg zip --x64 --arm64
+          - name: windows
+            os: windows-latest
+            builder: --win nsis --x64
+    defaults:
+      run:
+        shell: bash
+        working-directory: apps/desktop
+    env:
+      TAG: ${{ needs.prepare.outputs.tag }}
+      VERSION: ${{ needs.prepare.outputs.version }}
+      PUBLISH: ${{ needs.prepare.outputs.publish }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.prepare.outputs.tag || github.ref }}
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Install
+        run: npm ci --no-audit --no-fund
+
+      - name: Test
+        run: npm test
+
+      - name: Bundle the CLI
+        run: |
+          if [ "${{ matrix.name }}" = linux ]; then
+            node scripts/bundle-cli.mjs --tarball release --version "$VERSION"
+          else
+            node scripts/bundle-cli.mjs --version "$VERSION"
+          fi
+
+      - name: Package
+        env:
+          # No signing identity yet: do not let electron-builder go looking.
+          CSC_IDENTITY_AUTO_DISCOVERY: "false"
+        run: npx electron-builder --config electron-builder.yml ${{ matrix.builder }} --publish never -c.extraMetadata.version="$VERSION"
+
+      # The point of the bundle: the CLI runs on Electron's own Node.
+      - name: Smoke-test the bundled CLI
+        run: |
+          set -eu
+          case "${{ matrix.name }}" in
+            linux)   app=release/linux-unpacked/advis0r-desktop; cli=release/linux-unpacked/resources/cli ;;
+            # The runner's own arch: an x64 app on an arm64 runner needs Rosetta.
+            mac)     d=release/mac; [ "$(uname -m)" = arm64 ] && d=release/mac-arm64
+                     app=$d/advis0r.app/Contents/MacOS/advis0r; cli=$d/advis0r.app/Contents/Resources/cli ;;
+            windows) app=release/win-unpacked/advis0r.exe; cli=release/win-unpacked/resources/cli ;;
+          esac
+          ELECTRON_RUN_AS_NODE=1 "$app" "$cli/dist/src/cli.js" --version
+          if [ "${{ matrix.name }}" != windows ]; then "$cli/advis0r" --help | head -n 5; fi
+
+      - name: Upload to the release
+        if: env.PUBLISH == 'true'
+        working-directory: apps/desktop/release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          shopt -s nullglob
+          files=(advis0r-*.AppImage advis0r-*.deb advis0r-*.tar.gz advis0r-*.dmg advis0r-*.zip advis0r-*.exe)
+          [ ${#files[@]} -gt 0 ] || { echo "no packages built" >&2; ls -la; exit 1; }
+          for f in "${files[@]}"; do
+            if command -v sha256sum >/dev/null; then sha256sum "$f" > "$f.sha256"; else shasum -a 256 "$f" > "$f.sha256"; fi
+            gh release upload "$TAG" "$f" "$f.sha256" --clobber
+          done
