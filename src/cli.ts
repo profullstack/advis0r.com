@@ -2,6 +2,7 @@
 /**
  * transcript-search CLI (PRD §5, §24). Binary name: `transcripts`.
  */
+import { webSearchUrlFromEnv } from "./providers/news/websearch.ts";
 import { Command } from "commander";
 import { loadConfig, configPath, type AppConfig } from "./config.ts";
 import { getDb, migrate, closeDb } from "./db/index.ts";
@@ -208,6 +209,7 @@ program
       const symbols = tickers.map((t) => t.toUpperCase());
 
       const provider = new NewsProvider({
+        webSearchUrl: webSearchUrlFromEnv(),
         downloadsDir: config.downloadsDir,
         valueSerpKey: config.secrets.valueSerpApiKey,
         perTicker: Number(opts.perTicker) || 12,
