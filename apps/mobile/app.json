@@ -1,0 +1,48 @@
+{
+  "expo": {
+    "name": "advis0r",
+    "slug": "advis0r",
+    "owner": "profullstack",
+    "scheme": "advis0r",
+    "version": "0.1.0",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "dark",
+    "backgroundColor": "#0a0e14",
+    "ios": {
+      "bundleIdentifier": "com.profullstack.advis0r",
+      "supportsTablet": true,
+      "infoPlist": {
+        "ITSAppUsesNonExemptEncryption": false
+      }
+    },
+    "android": {
+      "package": "com.profullstack.advis0r",
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/icon.png",
+        "backgroundColor": "#0a0e14"
+      },
+      "permissions": [
+        "INTERNET"
+      ]
+    },
+    "plugins": [
+      "expo-router",
+      [
+        "expo-splash-screen",
+        {
+          "image": "./assets/icon.png",
+          "imageWidth": 160,
+          "resizeMode": "contain",
+          "backgroundColor": "#0a0e14"
+        }
+      ]
+    ],
+    "extra": {
+      "apiBase": "https://advis0r.pwa.pit.world",
+      "eas": {
+        "projectId": "2c6586c9-6aa2-466a-8c3e-08497cf6f325"
+      }
+    }
+  }
+}

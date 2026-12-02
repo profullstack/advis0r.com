@@ -1,0 +1,70 @@
+# EAS cloud build of the advis0r mobile app (apps/mobile).
+#
+# MANUAL ONLY. The Expo account is on the free plan, and auto-triggered EAS
+# workflows (on push, on tag) burned a whole billing period of build credit in
+# other repos. Never add a push, tag, schedule or pull_request trigger here:
+# run it from the Actions tab when a build is actually wanted.
+name: Mobile build (EAS)
+
+on:
+  workflow_dispatch:
+    inputs:
+      profile:
+        description: EAS build profile
+        required: true
+        type: choice
+        default: preview
+        options:
+          - preview
+          - production
+      platform:
+        description: Platform to build
+        required: true
+        type: choice
+        default: android
+        options:
+          - android
+          - ios
+          - all
+
+concurrency:
+  group: mobile-eas-build
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: apps/mobile
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: apps/mobile/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci --no-audit --no-fund
+
+      - name: Typecheck
+        run: npx tsc --noEmit
+
+      - uses: expo/expo-github-action@v8
+        with:
+          eas-version: latest
+          token: ${{ secrets.EXPO_TOKEN }}
+
+      # Queue the build and return; the build runs (and is billed) on EAS, not
+      # on this runner. --no-wait keeps the runner from idling for 15 minutes.
+      - name: Queue EAS build
+        env:
+          PROFILE: ${{ inputs.profile }}
+          PLATFORM: ${{ inputs.platform }}
+        run: eas build --profile "$PROFILE" --platform "$PLATFORM" --non-interactive --no-wait
