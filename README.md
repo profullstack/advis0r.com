@@ -14,7 +14,36 @@ combines transcript-derived signals with **Alpaca** market data and **SEC**
 fundamentals to produce a ranked, cited research watchlist for a one- to
 two-quarter horizon.
 
-CLI binary: **`transcripts`**.
+CLI binary: **`transcripts`** (the internal ops CLI below; it needs the
+database). For the public client, see [Client CLI and MCP](#client-cli-and-mcp-profullstackadvis0r).
+
+## Client CLI and MCP (`@profullstack/advis0r`)
+
+A public, no-account client for the live API lives in
+[`packages/cli`](packages/cli). It reads the same reports the web dashboard
+shows, never touches the database, and runs anywhere Node 20+ does.
+
+```bash
+npx @profullstack/advis0r stock WCC          # or: npm i -g @profullstack/advis0r
+advis0r reports --sort score --limit 10
+advis0r discover uranium --horizon 2
+advis0r lookup rivian
+advis0r search "data center power"
+advis0r signals WCC
+advis0r crypto BTC/USD                       # no pair: every pair
+advis0r dash WCC NVDA RIVN                   # hqtui dashboard, 60s refresh
+advis0r mcp                                  # stdio MCP server for agents
+```
+
+Every command takes `--json` for the raw API payload. `--api <url>` or
+`ADVIS0R_API` points it at another deployment. The MCP tools
+(`get_stock_report`, `list_reports`, `discover`, `lookup_ticker`,
+`search_transcripts`, `get_signals`, `crypto_assets`, `get_crypto_report`) map
+one to one onto the subcommands. Details: [packages/cli/README.md](packages/cli/README.md).
+
+Its tests are `node:test` (`cd packages/cli && npm test`) and run in
+[`cli.yml`](.github/workflows/cli.yml); the app's `bun test` is scoped to
+`./test` in `bunfig.toml` so neither suite picks up the other.
 
 ## Live
 
