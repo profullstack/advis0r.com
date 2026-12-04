@@ -12,6 +12,7 @@
  *   GET /api/crypto/report?symbol=           -> snapshot + technicals in one call
  *   GET /api/crypto/<PAIR>                   -> the same report, path form
  *   GET /api/crypto/ai?symbol=               -> AI read (c0mpute first), cached 1h; "pending" while it runs
+ *       &regenerate=1                        -> rerun it, once the read is 10+ minutes old
  *
  * The bare `/crypto/**` prefix is accepted as an alias for all of the above, so
  * both `/api/crypto/BTC-USD` and `/crypto/BTC-USD` resolve.
@@ -713,7 +714,7 @@ function aiRoute(url: URL, deps: CryptoRouteDeps): Response {
   if ("error" in s) return s.error;
   if (!deps.ai) return json({ status: "disabled", error: "AI analysis is not configured" }, 503);
   const pair = getPair(s.pair)!;
-  const state = deps.ai.request(pair);
+  const state = deps.ai.request(pair, { regenerate: url.searchParams.get("regenerate") === "1" });
   const code = state.status === "ready" || state.status === "failed" ? 200 : 202;
   return json({ symbol: pair.symbol, ...state, disclaimer: CRYPTO_DISCLAIMER }, code);
 }

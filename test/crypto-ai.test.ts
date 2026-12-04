@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { CryptoAiService, publicError, FAILURE_COOLDOWN_MS, MAX_INFLIGHT, READY_TTL_MS, buildCryptoPrompt, type CryptoAiInput } from "../src/crypto/ai.ts";
+import { CryptoAiService, publicError, FAILURE_COOLDOWN_MS, MAX_INFLIGHT, READY_TTL_MS, REGENERATE_AFTER_MS, buildCryptoPrompt, type CryptoAiInput } from "../src/crypto/ai.ts";
 import { getPair, SUPPORTED_PAIRS } from "../src/crypto/pairs.ts";
 import { renderCryptoPage } from "../src/crypto/page.ts";
 
@@ -103,13 +103,14 @@ describe("crypto page AI section", () => {
     expect(html).toContain('src="/crypto-ai.js"');
   });
 
-  test("renders a cached read server-side, escaped, without the script", () => {
+  test("renders a cached read server-side, escaped, with a Regenerate button", () => {
     const ai = { ...narrative, thesis: narrative.thesis + " <b>x</b>", symbol: sol.symbol, provider: "c0mpute", model: "qwen", generatedAt: "2026-12-02T00:00:00Z", sources: [{ id: "N1", title: "T", url: "https://example.com/a", publisher: "example.com", cited: true }] };
-    const html = renderCryptoPage({ ...base, ai: { status: "ready", ai } }, { appUrl: "https://x.test" });
+    const html = renderCryptoPage({ ...base, ai: { status: "ready", ai, regenerateAt: "2026-12-02T00:10:00Z" } }, { appUrl: "https://x.test" });
     expect(html).toContain("&lt;b&gt;x&lt;/b&gt;");
     expect(html).toContain("Validator upgrade");
     expect(html).toContain('href="https://example.com/a"');
-    expect(html).not.toContain("crypto-ai.js");
+    expect(html).toContain("data-ai-regen");
+    expect(html).not.toContain("data-ai-run");
   });
 
   test("no section when AI is not configured", () => {
@@ -121,4 +122,45 @@ test("publicError hides key fragments", () => {
   const msg = publicError(new Error("openai: 401 Incorrect API key provided: sk-proj-abc123****************xyz"));
   expect(msg).not.toContain("sk-proj");
   expect(msg).toContain("[key]");
+});
+
+describe("regenerate", () => {
+  test("too soon returns the cached read; after the window it reruns", async () => {
+    let now = 0;
+    let calls = 0;
+    const svc = new CryptoAiService({
+      gather: async (p) => input(p),
+      searchNews: async () => [],
+      generate: async () => { calls++; return { narrative, provider: "c0mpute", model: `m${calls}` }; },
+      now: () => now,
+    });
+    svc.request(sol);
+    await svc.settle(sol.symbol);
+    now += 60_000;
+    const early = svc.request(sol, { regenerate: true });
+    expect(early.status).toBe("ready");
+    expect(calls).toBe(1);
+    now += REGENERATE_AFTER_MS;
+    expect(svc.request(sol, { regenerate: true }).status).toBe("pending");
+    const done = await svc.settle(sol.symbol);
+    expect(done.status === "ready" && done.ai.model).toBe("m2");
+  });
+
+  test("a failed regeneration keeps the previous read", async () => {
+    let now = 0;
+    let fail = false;
+    const svc = new CryptoAiService({
+      gather: async (p) => input(p),
+      searchNews: async () => [],
+      generate: async () => { if (fail) throw new Error("no slot"); return { narrative, provider: "c0mpute", model: "first" }; },
+      now: () => now,
+    });
+    svc.request(sol);
+    await svc.settle(sol.symbol);
+    fail = true;
+    now += REGENERATE_AFTER_MS;
+    svc.request(sol, { regenerate: true });
+    const after = await svc.settle(sol.symbol);
+    expect(after.status === "ready" && after.ai.model).toBe("first");
+  });
 });

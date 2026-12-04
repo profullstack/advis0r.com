@@ -225,14 +225,16 @@ function aiSection(pair: CryptoPair, state: CryptoAiState | undefined): string {
   const ready = state.status === "ready" ? state.ai : null;
   return `<section class="rp-section" id="ai-read" data-symbol="${e(pair.slug)}" data-status="${e(state.status)}">
     <h2>AI read <span class="rp-badge conservative">c0mpute</span>
-      ${ready ? "" : `<button type="button" class="rp-regen" data-ai-run>Analyze with AI</button>`}</h2>
+      ${ready
+        ? `<button type="button" class="rp-regen" data-ai-regen data-regen-at="${e(state.status === "ready" ? state.regenerateAt : "")}">↻ Regenerate</button>`
+        : `<button type="button" class="rp-regen" data-ai-run>Analyze with AI</button>`}</h2>
     <div data-ai-body>${
       ready
         ? aiReadBody(ready)
         : `<p class="rp-note">${state.status === "pending" ? "An AI read is being written on the c0mpute network now. The c0mpute network queues jobs, so this can take several minutes." : "Ask the c0mpute network for a narrative read of " + e(pair.name) + ": what the indicators and recent news add up to. Free, cached for an hour."}</p>`
     }</div>
   </section>
-  ${ready ? "" : `<script src="/crypto-ai.js" defer></script>`}`;
+  <script src="/crypto-ai.js" defer></script>`;
 }
 
 export function renderCryptoPage(data: CryptoPageData, opts: CryptoPageOptions): string {
