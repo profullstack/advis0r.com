@@ -113,8 +113,11 @@ describe("crypto page AI section", () => {
     expect(html).not.toContain("data-ai-run");
   });
 
-  test("no section when AI is not configured", () => {
-    expect(renderCryptoPage(base, { appUrl: "https://x.test" })).not.toContain('id="ai-read"');
+  test("no AI controls when AI is not configured", () => {
+    const html = renderCryptoPage(base, { appUrl: "https://x.test" });
+    expect(html).not.toContain("data-ai-run");
+    expect(html).not.toContain("data-ai-regen");
+    expect(html).not.toContain("crypto-ai.js");
   });
 });
 

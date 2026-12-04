@@ -233,7 +233,7 @@ async function loadPage(where = "/watchlist") {
     };
   };
 
-  win.eval([read("app.js"), read("auth.js")].join("\n;\n"));
+  win.eval([read("charts.js"), read("app.js"), read("auth.js")].join("\n;\n"));
   await sleep(200);
 }
 

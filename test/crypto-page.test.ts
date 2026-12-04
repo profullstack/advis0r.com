@@ -143,7 +143,11 @@ describe("crypto page", () => {
   test("renders without JavaScript and is self-describing", () => {
     const page = render();
     expect(page).toContain("<!doctype html>");
-    expect(page).not.toContain("<script src=");
+    // Every figure is in the HTML; scripts only upgrade the chart, so each is deferred.
+    const scripts = page.match(/<script src="[^"]+"[^>]*>/g) ?? [];
+    expect(scripts.length).toBeGreaterThan(0);
+    for (const tag of scripts) expect(tag).toContain(" defer");
+    expect(page).toContain("<svg"); // the static chart, for readers without JS
     expect(page).toContain(`<link rel="canonical" href="https://advis0r.pwa.pit.world/crypto/BTC-USD">`);
     expect(page).toContain('property="og:title"');
     expect(page).toContain("Bitcoin");
@@ -161,7 +165,7 @@ describe("crypto page", () => {
   test("carries the analysis, its caveats and the disclaimer", () => {
     const page = render();
     expect(page).toContain("Analysis");
-    expect(page).toContain("technical only");
+    expect(page).toContain("offline · deterministic");
     expect(page).toContain("What this cannot see");
     expect(page).toContain("Volume is venue-only.");
     expect(page).toContain("circuit breakers");

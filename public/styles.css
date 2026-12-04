@@ -53,6 +53,15 @@ body {
 }
 .tabs button:hover { color: var(--text); background: var(--panel); }
 .tabs button.active { color: var(--bg); background: var(--accent); }
+/* Server-rendered pages (/crypto/<PAIR>) carry the same tabs as links. */
+.tabs a {
+  color: var(--dim); text-decoration: none;
+  padding: 8px 14px; border-radius: 999px; font-size: 14px; font-weight: 600;
+  transition: background .15s, color .15s;
+}
+.tabs a:hover { color: var(--text); background: var(--panel); }
+.tabs a.active { color: var(--bg); background: var(--accent); }
+a.brand { color: var(--text); text-decoration: none; }
 .statusdot { width: 10px; height: 10px; border-radius: 50%; background: var(--dim); box-shadow: 0 0 0 3px rgba(255,255,255,.03); }
 .statusdot.ok { background: var(--pos); box-shadow: 0 0 10px var(--pos); }
 .statusdot.bad { background: var(--neg); }
@@ -800,3 +809,17 @@ button.qitem:hover { border-color: var(--accent-2); color: var(--text); }
 .coinpay-btn:hover { filter: brightness(1.08); }
 .auth-or { display: flex; align-items: center; gap: .6rem; margin: .7rem 0; font-size: .74rem; color: var(--dim, #8b95a5); }
 .auth-or::before, .auth-or::after { content: ""; flex: 1; border-top: 1px solid currentColor; opacity: .35; }
+
+/* /crypto/<PAIR>: the stock detail view's panel, as a page instead of a modal. */
+.detail-page {
+  background: linear-gradient(180deg, #0f1522, #0b111c);
+  border: 1px solid var(--line); border-radius: 18px;
+  padding: clamp(16px, 3vw, 26px);
+}
+.detail-page a:not([class]) { color: var(--accent-2); text-decoration: none; }
+.detail-page a:not([class]):hover { color: var(--accent); text-decoration: underline; }
+.detail-page .js-only { display: none; }
+.charts-ready .detail-page .js-only { display: block; }
+.detail-page .ai-sources { margin: 4px 0 8px; padding-left: 18px; color: var(--dim); font-size: 13px; line-height: 1.6; }
+.detail-page .ai-sources .dim { color: var(--dim); font-size: .85em; margin-left: .35rem; }
+.detail-page .rp-when { color: var(--dim); font-size: 11px; margin-left: 4px; font-weight: 500; }
