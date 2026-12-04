@@ -229,7 +229,7 @@ function aiSection(pair: CryptoPair, state: CryptoAiState | undefined): string {
     <div data-ai-body>${
       ready
         ? aiReadBody(ready)
-        : `<p class="rp-note">${state.status === "pending" ? "An AI read is being written on the c0mpute network now. This can take a minute or two." : "Ask the c0mpute network for a narrative read of " + e(pair.name) + ": what the indicators and recent news add up to. Free, cached for an hour."}</p>`
+        : `<p class="rp-note">${state.status === "pending" ? "An AI read is being written on the c0mpute network now. The c0mpute network queues jobs, so this can take several minutes." : "Ask the c0mpute network for a narrative read of " + e(pair.name) + ": what the indicators and recent news add up to. Free, cached for an hour."}</p>`
     }</div>
   </section>
   ${ready ? "" : `<script src="/crypto-ai.js" defer></script>`}`;

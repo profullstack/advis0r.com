@@ -29,7 +29,7 @@
     const secs = Math.round((Date.now() - started) / 1000);
     say(data.status === "busy"
       ? "The c0mpute network is busy with other reads; queued, retrying shortly."
-      : `Writing on the c0mpute network… ${secs}s. Small peer models take a minute or two.`);
+      : `Writing on the c0mpute network… ${secs}s. The c0mpute network queues jobs; this can take several minutes.`);
     setTimeout(poll, data.status === "busy" ? (data.retryAfterSeconds || 20) * 1000 : 5000);
   }
 
