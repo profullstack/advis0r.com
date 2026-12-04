@@ -179,7 +179,7 @@ async function loadPage(where = "search") {
     return { ok: true, status: 200, json: async () => respond(u), text: async () => JSON.stringify(respond(u)) };
   };
 
-  win.eval([read("app.js"), read("auth.js")].join("\n;\n"));
+  win.eval([read("charts.js"), read("app.js"), read("auth.js")].join("\n;\n"));
   await sleep(150);
 }
 

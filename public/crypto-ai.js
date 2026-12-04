@@ -12,7 +12,7 @@
   const say = (text) => {
     body.innerHTML = "";
     const p = document.createElement("p");
-    p.className = "rp-note";
+    p.className = "src-note";
     p.textContent = text;
     body.append(p);
   };

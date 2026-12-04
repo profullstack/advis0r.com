@@ -13,7 +13,7 @@
  */
 import { CRYPTO_DISCLAIMER } from "../compliance.ts";
 import { escapeHtml, escapeXml } from "../util/html.ts";
-import { absoluteTime, num, score, shell, sparkline } from "../reports/page.ts";
+import { absoluteTime, num, shell, sparkline } from "../reports/page.ts";
 import type { CryptoAnalysis } from "./analysis.ts";
 import type { CryptoAiRead, CryptoAiState } from "./ai.ts";
 import type { CryptoOrderbook, CryptoSnapshot } from "./client.ts";
@@ -36,13 +36,25 @@ export function cryptoMoney(n: unknown): string {
   return `$${v.toLocaleString("en-US", { minimumFractionDigits: dp, maximumFractionDigits: dp })}`;
 }
 
+/*
+ * The pair page uses the app's own markup (the stock detail view in
+ * public/app.js: dl-head, chartbox, dl-section, grid2/kv, chips, thesis) and
+ * the app's top bar, so a crypto pair and a stock look like the same product.
+ * Everything is server-rendered; /charts.js only upgrades the static chart to
+ * the interactive candlestick, RSI and MACD panes.
+ */
 const kv = (k: string, v: string, cls = "") =>
-  `<div class="rp-kv"><dt>${e(k)}</dt><dd class="${cls}">${v}</dd></div>`;
+  `<div class="kv"><div class="k">${e(k)}</div><div class="v ${cls}">${v}</div></div>`;
 
 const chips = (items: string[], cls: string, mark: string): string =>
   !items.length
     ? ""
-    : `<ul class="rp-chips">${items.slice(0, 8).map((x) => `<li class="rp-chip ${cls}">${mark} ${e(x)}</li>`).join("")}</ul>`;
+    : `<div class="chips">${items.slice(0, 8).map((x) => `<span class="chip ${cls}">${mark} ${e(x)}</span>`).join("")}</div>`;
+
+const section = (title: string, inner: string, extra = "") =>
+  `<div class="dl-section"${extra}><h3 class="an-head">${title}</h3>${inner}</div>`;
+
+const note = (html: string) => `<p class="src-note">${html}</p>`;
 
 export interface CryptoPageData {
   pair: CryptoPair;
@@ -56,7 +68,7 @@ export interface CryptoPageData {
   fundamentals?: AssetFundamentals | null;
   /** Top of book, when the upstream returned one. */
   orderbook?: CryptoOrderbook;
-  /** Cached AI read state; undefined hides the section (AI not configured). */
+  /** Cached AI read state; undefined hides the AI controls (AI not configured). */
   ai?: CryptoAiState;
   caveats: readonly string[];
   fetchedAt: string;
@@ -92,31 +104,21 @@ function tokens(n: number | null): string {
 }
 
 /**
- * Market cap, supply and all-time high — the one section sourced from
- * CoinGecko rather than Alpaca, and labelled as such. Everything else on the
- * page is venue data; presenting these together unattributed would imply a
- * single source of truth that does not exist.
+ * Market cap, supply and all-time high: the one section sourced from
+ * CoinGecko rather than Alpaca, and labelled as such.
  */
 function fundamentalsSection(f: AssetFundamentals | null, base: string): string {
+  const title = "Supply &amp; valuation";
   if (!f) {
-    return `<section class="rp-section">
-      <h2>Supply &amp; valuation</h2>
-      <p class="rp-note">Unavailable right now — this is the one figure set that does not come from the market-data feed, and its source could not be reached. Nothing is estimated in the meantime.</p>
-    </section>`;
+    return section(title, note("Unavailable right now: this is the one figure set that does not come from the market-data feed, and its source could not be reached. Nothing is estimated in the meantime."));
   }
   if (f.unavailableReason) {
-    // Naming the reason matters: "—" alone reads as a bug, when the truth is
-    // that the asset itself has moved on.
-    return `<section class="rp-section">
-      <h2>Supply &amp; valuation</h2>
-      <p class="rp-note">Not shown for ${e(base)}: ${e(f.unavailableReason)}. A market capitalisation cannot be computed without a circulating supply, and estimating one would be a guess presented as a fact.</p>
-    </section>`;
+    return section(title, note(`Not shown for ${e(base)}: ${e(f.unavailableReason)}. A market capitalisation cannot be computed without a circulating supply, and estimating one would be a guess presented as a fact.`));
   }
-
   const pctFromAth = f.athChangePercent != null ? signed(f.athChangePercent) : "—";
-  return `<section class="rp-section">
-    <h2>Supply &amp; valuation <span class="rp-badge conservative">CoinGecko</span></h2>
-    <dl class="rp-grid">
+  return section(
+    `${title} <span class="badge conservative">CoinGecko</span>`,
+    `<div class="grid2">
       ${kv("Market cap", bigMoney(f.marketCap))}
       ${kv("Rank", f.marketCapRank != null ? `#${f.marketCapRank}` : "—")}
       ${kv("Fully diluted", bigMoney(f.fullyDilutedValuation))}
@@ -126,115 +128,150 @@ function fundamentalsSection(f: AssetFundamentals | null, base: string): string 
       ${kv("All-time high", `${cryptoMoney(f.ath)}${f.athDate ? ` <span class="rp-when">${e(String(f.athDate).slice(0, 10))}</span>` : ""}`)}
       ${kv("From ATH", pctFromAth, f.athChangePercent != null && f.athChangePercent < 0 ? "neg" : "")}
       ${kv("24h volume (all venues)", bigMoney(f.volume24h))}
-    </dl>
-    <p class="rp-note">
-      Source: CoinGecko${f.lastUpdated ? `, as of ${e(absoluteTime(f.lastUpdated))}` : ""}. These are
-      market-wide figures priced by CoinGecko; every other number on this page comes from Alpaca's US
-      venue. In particular the 24h volume above is aggregate market volume, which is a much larger
-      quantity than the venue volume shown under Performance — they are not comparable.
-    </p>
-  </section>`;
+    </div>
+    ${note(`Source: CoinGecko${f.lastUpdated ? `, as of ${e(absoluteTime(f.lastUpdated))}` : ""}. Market-wide figures; every other number here comes from Alpaca's US venue, so the 24h volume above is not comparable to the venue volume under Market.`)}`,
+  );
 }
 
-/** Multi-period performance — what the pair has been doing, not just its spread. */
+/** Multi-period performance. */
 function performanceSection(p: CryptoPerformance | undefined, quote: string): string {
   if (!p) return "";
   const cells = p.changes
-    .map((c) =>
-      kv(
-        c.label,
-        c.percent == null ? "—" : signed(c.percent),
-        c.percent == null ? "" : c.percent >= 0 ? "pos" : "neg",
-      ),
-    )
+    .map((c) => kv(c.label, c.percent == null ? "—" : signed(c.percent), c.percent == null ? "" : c.percent >= 0 ? "pos" : "neg"))
     .join("");
   const thin = p.changes.some((c) => c.percent == null);
-  return `<section class="rp-section">
-    <h2>Performance</h2>
-    <dl class="rp-grid">${cells}</dl>
-    <dl class="rp-grid">
+  return section(
+    "Performance",
+    `<div class="grid2">${cells}
       ${kv("52-week high", `${cryptoMoney(p.high52)}${p.high52At ? ` <span class="rp-when">${e(p.high52At)}</span>` : ""}`)}
       ${kv("52-week low", `${cryptoMoney(p.low52)}${p.low52At ? ` <span class="rp-when">${e(p.low52At)}</span>` : ""}`)}
       ${kv(`Session volume (${e(quote)})`, p.volumeQuote == null ? "—" : cryptoMoney(p.volumeQuote))}
       ${kv("Daily bars", String(p.barCount))}
-    </dl>
-    ${thin ? `<p class="rp-note">A period showing “—” has less history than it needs. Measuring it from the oldest bar available would report a change over a window that does not exist.</p>` : ""}
-    <p class="rp-note">Prices and volume in this section are Alpaca's US venue. Market-wide figures are under Supply &amp; valuation below.</p>
-  </section>`;
+    </div>
+    ${thin ? note("A period showing “—” has less history than it needs. Measuring it from the oldest bar available would report a change over a window that does not exist.") : ""}
+    ${note("Prices and volume in this section are Alpaca's US venue. Market-wide figures are under Supply &amp; valuation.")}`,
+  );
 }
 
-/** Top of book, the one thing the old in-app modal had that the page did not. */
+/** Top of book. */
 function orderbookSection(ob: CryptoOrderbook | undefined): string {
   if (!ob || (!ob.bids?.length && !ob.asks?.length)) return "";
   const side = (levels: Array<{ price: number; size: number }>, cls: string) =>
     levels.slice(0, 8)
       .map((l) => `<div class="ob-row ${cls}"><span class="ob-p">${cryptoMoney(l.price)}</span><span class="ob-s">${num(l.size, 4)}</span></div>`)
       .join("");
-  return `<section class="rp-section">
-    <h2>Order book</h2>
-    <div class="obgrid">
+  return section(
+    "Order book",
+    `<div class="obgrid">
       <div><div class="ob-head">Bids</div>${side(ob.bids ?? [], "bid")}</div>
       <div><div class="ob-head">Asks</div>${side(ob.asks ?? [], "ask")}</div>
     </div>
-    <p class="rp-note">Top of book as of ${e(String(ob.timestamp ?? "").slice(11, 19))} UTC. A book moves continuously — this one is as of page load, not live.</p>
-  </section>`;
+    ${note(`Top of book as of ${e(String(ob.timestamp ?? "").slice(11, 19))} UTC. A book moves continuously; this one is as of page load, not live.`)}`,
+  );
 }
 
-function analysisSection(a: CryptoAnalysis | null): string {
-  if (!a) {
-    // An empty Analysis heading reads as a broken feature; saying why it is
-    // absent is the honest version and costs one sentence.
-    return `<section class="rp-section">
-      <h2>Analysis</h2>
-      <p class="rp-note">Not enough price history to compute indicators for this pair yet, so there is nothing to analyze. Nothing is inferred in the meantime.</p>
-    </section>`;
-  }
-  return `<section class="rp-section">
-    <h2>Analysis <span class="rp-badge conservative">deterministic · technical only</span></h2>
-    <p class="rp-thesis">${e(a.thesis)}</p>
-    <dl class="rp-grid">
-      ${kv("Technical score", a.technicalScore != null ? score(a.technicalScore) : "—")}
-      ${kv("Indicators read", a.basedOn.length ? e(a.basedOn.join(", ")) : "—")}
-    </dl>
-    ${a.supportSummary.length ? `<h3>Constructive</h3>${chips(a.supportSummary, "pos", "▲")}` : ""}
-    ${a.riskSummary.length ? `<h3>Cautionary</h3>${chips(a.riskSummary, "neg", "▼")}` : ""}
-    <h3>What this cannot see</h3>
-    <ul class="rp-gaps">${a.missingData.map((x) => `<li>${e(x)}</li>`).join("")}</ul>
-  </section>`;
-}
-
-/**
- * The AI read. Server-rendered when a cached read exists (so a shared link and
- * a crawler see it); otherwise a button that /crypto-ai.js wires to
- * /api/crypto/ai, which renders the same markup client-side.
- */
+/** The AI read's body; /crypto-ai.js swaps this area while a run is going. */
 export function aiReadBody(ai: CryptoAiRead): string {
   const cited = ai.sources.filter((s) => s.cited);
   const shown = cited.length ? cited : ai.sources;
-  return `<p class="rp-thesis">${e(ai.thesis)}</p>
-    ${ai.catalysts.length ? `<h3>Catalysts</h3>${chips(ai.catalysts, "pos", "▲")}` : ""}
-    ${ai.risks.length ? `<h3>Risks</h3>${chips(ai.risks, "neg", "▼")}` : ""}
-    ${ai.bullCase || ai.bearCase ? `<dl class="rp-grid">${ai.bullCase ? kv("Bull case", e(ai.bullCase), "pos") : ""}${ai.bearCase ? kv("Bear case", e(ai.bearCase), "neg") : ""}</dl>` : ""}
-    ${ai.missingData.length ? `<h3>What it could not see</h3><ul class="rp-gaps">${ai.missingData.map((x) => `<li>${e(x)}</li>`).join("")}</ul>` : ""}
-    ${shown.length ? `<h3>Sources</h3><ul class="rp-gaps">${shown.map((s) => `<li><a href="${e(s.url)}" rel="nofollow noopener" target="_blank">${e(s.title)}</a> <span class="dim">${e(s.publisher)}</span></li>`).join("")}</ul>` : ""}
-    <p class="rp-note">Written by ${e(ai.provider)} (${e(ai.model)}) at ${e(absoluteTime(ai.generatedAt))} from the figures above and recent coverage. Prose only: every number on this page is computed, not generated. Refreshes hourly.</p>`;
+  return `<p class="thesis">${e(ai.thesis)}</p>
+    ${ai.catalysts.length ? `<div class="an-sub">Catalysts</div>${chips(ai.catalysts, "pos", "▲")}` : ""}
+    ${ai.risks.length ? `<div class="an-sub">Risks</div>${chips(ai.risks, "neg", "▼")}` : ""}
+    ${ai.bullCase || ai.bearCase ? `<div class="an-sub">Scenarios</div><p class="thesis">${ai.bullCase ? `<span class="sig-dir positive">Bull:</span> ${e(ai.bullCase)}` : ""}${ai.bullCase && ai.bearCase ? "<br>" : ""}${ai.bearCase ? `<span class="sig-dir negative">Bear:</span> ${e(ai.bearCase)}` : ""}</p>` : ""}
+    ${ai.missingData.length ? `<div class="an-sub">Missing data</div>${note(ai.missingData.map(e).join(" · "))}` : ""}
+    ${shown.length ? `<div class="an-sub">Sources</div><ul class="ai-sources">${shown.map((s) => `<li><a href="${e(s.url)}" rel="nofollow noopener" target="_blank">${e(s.title)}</a> <span class="dim">${e(s.publisher)}</span></li>`).join("")}</ul>` : ""}
+    ${note(`Written by ${e(ai.provider)} (${e(ai.model)}) at ${e(absoluteTime(ai.generatedAt))} from the figures on this page and recent coverage. Prose only: every number here is computed, not generated.`)}`;
 }
 
-function aiSection(pair: CryptoPair, state: CryptoAiState | undefined): string {
-  if (!state) return "";
-  const ready = state.status === "ready" ? state.ai : null;
-  return `<section class="rp-section" id="ai-read" data-symbol="${e(pair.slug)}" data-status="${e(state.status)}">
-    <h2>AI read <span class="rp-badge conservative">c0mpute</span>
-      ${ready
-        ? `<button type="button" class="rp-regen" data-ai-regen data-regen-at="${e(state.status === "ready" ? state.regenerateAt : "")}">↻ Regenerate</button>`
-        : `<button type="button" class="rp-regen" data-ai-run>Analyze with AI</button>`}</h2>
-    <div data-ai-body>${
-      ready
-        ? aiReadBody(ready)
-        : `<p class="rp-note">${state.status === "pending" ? "An AI read is being written on the c0mpute network now. The c0mpute network queues jobs, so this can take several minutes." : "Ask the c0mpute network for a narrative read of " + e(pair.name) + ": what the indicators and recent news add up to. Free, cached for an hour."}</p>`
-    }</div>
-  </section>
-  <script src="/crypto-ai.js" defer></script>`;
+/** The deterministic read, shown until (or instead of) an AI read. */
+function deterministicBody(a: CryptoAnalysis): string {
+  return `<p class="thesis">${e(a.thesis)}</p>
+    <div class="grid2">
+      ${kv("Technical score", a.technicalScore != null ? `${Math.round(a.technicalScore)}/100` : "—")}
+      ${kv("Indicators read", a.basedOn.length ? e(a.basedOn.join(", ")) : "—")}
+    </div>
+    ${a.supportSummary.length ? `<div class="an-sub">Constructive</div>${chips(a.supportSummary, "pos", "▲")}` : ""}
+    ${a.riskSummary.length ? `<div class="an-sub">Cautionary</div>${chips(a.riskSummary, "neg", "▼")}` : ""}
+    <div class="an-sub">What this cannot see</div>
+    <ul class="ai-sources">${a.missingData.map((x) => `<li>${e(x)}</li>`).join("")}</ul>`;
+}
+
+/**
+ * One Analysis block, like the stock view's: the AI read when there is one
+ * (badge names the provider, Regenerate button), else the deterministic read
+ * with "Analyze with AI". The id/data-* hooks are what /crypto-ai.js drives.
+ */
+function analysisBlock(pair: CryptoPair, a: CryptoAnalysis | null, state: CryptoAiState | undefined): string {
+  const ready = state?.status === "ready" ? state.ai : null;
+  const head = ready
+    ? `<span class="badge audio">✨ AI · ${e(ready.provider)}:${e(ready.model)}</span>`
+    : `<span class="badge conservative">offline · deterministic</span>`;
+  const btn = !state
+    ? ""
+    : ready
+      ? `<button type="button" class="sharpen-btn" data-ai-regen data-regen-at="${e(state.status === "ready" ? state.regenerateAt : "")}">↻ Regenerate</button>`
+      : `<button type="button" class="sharpen-btn" data-ai-run>✨ Analyze with AI</button>`;
+  const pending = state?.status === "pending"
+    ? note("An AI read is being written now. c0mpute goes first and can queue, so this can take a few minutes.")
+    : "";
+  const body = ready
+    ? aiReadBody(ready)
+    : a
+      ? pending + deterministicBody(a)
+      : note("Not enough price history to compute indicators for this pair yet, so there is nothing to analyze. Nothing is inferred in the meantime.");
+  return `<div class="dl-section" id="ai-read" data-symbol="${e(pair.slug)}" data-status="${e(state?.status ?? "none")}">
+    <h3 class="an-head">Analysis ${head} <span class="an-spacer"></span> ${btn}</h3>
+    <div data-ai-body>${body}</div>
+  </div>`;
+}
+
+/** Bars for /charts.js, in the {t,o,h,l,c,v} shape the stock view uses. */
+function chartBars(bars: MarketBar[]): string {
+  const rows = bars.map((b) => ({ t: String(b.timestamp).slice(0, 10), o: b.open, h: b.high, l: b.low, c: b.close, v: b.volume }));
+  // Inside <script>: escape "<" so no value can close the tag.
+  return JSON.stringify(rows).replace(/</g, "\\u003c");
+}
+
+/** The app's chrome (top bar + tabs) around a server-rendered page. */
+function appShell(meta: { title: string; description: string; canonical: string; jsonLd?: unknown }, body: string, active: string): string {
+  const tab = (view: string, label: string) =>
+    `<a href="/${view}"${view === active ? ` class="active" aria-current="page"` : ""}>${label}</a>`;
+  return `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0a0e14">
+<title>${e(meta.title)}</title>
+<meta name="description" content="${e(meta.description)}">
+<link rel="canonical" href="${e(meta.canonical)}">
+<meta property="og:type" content="article">
+<meta property="og:title" content="${e(meta.title)}">
+<meta property="og:description" content="${e(meta.description)}">
+<meta property="og:url" content="${e(meta.canonical)}">
+<meta property="og:site_name" content="advis0r.com">
+<meta name="twitter:card" content="summary">
+<meta name="twitter:title" content="${e(meta.title)}">
+<meta name="twitter:description" content="${e(meta.description)}">
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="apple-touch-icon" href="/icon-192.png">
+<link rel="stylesheet" href="/styles.css">
+${meta.jsonLd ? `<script type="application/ld+json">${JSON.stringify(meta.jsonLd).replace(/</g, "\\u003c")}</script>` : ""}
+</head>
+<body>
+<header class="topbar">
+  <a class="brand" href="/"><img src="/icon.svg" alt="" width="28" height="28"><span>advis0r<span class="dim">.com</span></span></a>
+  <nav class="tabs">
+    ${tab("discover", "Discover")}${tab("watchlist", "Watchlist")}${tab("search", "Search")}${tab("signals", "Signals")}${tab("crypto", "Crypto")}${tab("about", "About")}
+  </nav>
+</header>
+<main>
+${body}
+</main>
+<!--pfs-footer-->
+</body>
+</html>`;
 }
 
 export function renderCryptoPage(data: CryptoPageData, opts: CryptoPageOptions): string {
@@ -249,44 +286,59 @@ export function renderCryptoPage(data: CryptoPageData, opts: CryptoPageOptions):
   const mid = q ? (q.askPrice + q.bidPrice) / 2 : null;
   const spreadBps = q && mid ? ((q.askPrice - q.bidPrice) / mid) * 10_000 : null;
 
-  // The sparkline speaks the {t,c} shape the stock page already uses.
-  const sparkBars = data.bars.map((b) => ({ t: String(b.timestamp).slice(0, 10), c: b.close }));
-
-  const description = analysis
-    ? `${pair.symbol} — ${analysis.thesis.slice(0, 180)}`
+  const ready = data.ai?.status === "ready" ? data.ai.ai : null;
+  const lead = ready?.thesis ?? analysis?.thesis;
+  const description = lead
+    ? `${pair.symbol}: ${lead.slice(0, 180)}`
     : `Live ${pair.name} (${pair.symbol}) price, technical indicators and order book from Alpaca's US crypto venue.`;
 
+  // Static chart for no-JS readers and crawlers; /charts.js replaces it.
+  const sparkBars = data.bars.map((b) => ({ t: String(b.timestamp).slice(0, 10), c: b.close }));
+  const hasBars = data.bars.length >= 2;
+
   const body = `
-<article class="rp-report">
-  <header class="rp-head">
-    <div class="rp-id">
-      <h1>${e(pair.symbol)}</h1>
-      <span class="rp-badge conservative">crypto</span>
-      <p class="rp-company">${e(pair.name)} · Alpaca US crypto venue</p>
+<article class="detail-page">
+  <div class="dl-head">
+    <div>
+      <span class="tkr">${e(pair.symbol)}</span> <span class="badge conservative">crypto</span>
+      <div class="cname">${e(pair.name)} · Alpaca US crypto venue</div>
     </div>
-    <div class="rp-price">
-      <div class="rp-last">${cryptoMoney(price)}</div>
-      <div class="rp-sub">
-        ${changePct != null ? `<span class="${changePct >= 0 ? "pos" : "neg"}">${changePct >= 0 ? "+" : ""}${changePct.toFixed(2)}%</span> · ` : ""}
-        live · trades 24/7
-      </div>
+    <div class="dl-price">
+      <div class="p">${cryptoMoney(price)}</div>
+      <div class="sub">${changePct != null ? `<span class="sig-dir ${changePct >= 0 ? "positive" : "negative"}">${changePct >= 0 ? "+" : ""}${changePct.toFixed(2)}%</span> · ` : ""}live · trades 24/7</div>
     </div>
-  </header>
+  </div>
+  <div class="rp-meta">Fetched <strong>${e(absoluteTime(data.fetchedAt))}</strong>. Rendered live on request: crypto has no market close, so there is no daily snapshot to store. <a href="/crypto">All crypto pairs</a></div>
+  ${data.marketError ? note(`Market data was unavailable for part of this page (${e(data.marketError)}).`) : ""}
 
-  <p class="rp-stamp">
-    Fetched <strong>${e(absoluteTime(data.fetchedAt))}</strong>.
-    Rendered live on request — crypto has no market close, so there is no daily
-    snapshot to store.
-    <a class="rp-open" href="/#crypto">Back to the crypto grid ↗</a>
-  </p>
+  <div class="chartbox">
+    <div id="lwc-price" class="lwchart">${sparkline(sparkBars as any, { format: cryptoMoney })}</div>
+    <div class="legend"><span><i style="background:#22c55e"></i>Candles</span><span><i style="background:#4c8dff"></i>SMA20</span><span><i style="background:#ffb454"></i>SMA50</span><span><i style="background:rgba(150,160,190,.8)"></i>Bollinger 20/2</span><span><i style="background:rgba(76,141,255,.34)"></i>Vol profile</span><span><i style="background:rgba(255,180,84,.8)"></i>POC</span><span><i style="background:rgba(34,197,94,.55)"></i>Support</span><span><i style="background:rgba(248,113,113,.55)"></i>Resistance</span></div>
+  </div>
+  ${hasBars ? `<div class="chartbox js-only">
+    <div id="lwc-rsi" class="lwchart rsi"></div>
+    <div class="legend"><span><i style="background:#c48dff"></i>RSI(14)</span><span>oversold 30 · overbought 70</span></div>
+  </div>
+  <div class="chartbox js-only">
+    <div id="lwc-macd" class="lwchart macd"></div>
+    <div class="legend"><span><i style="background:#4c8dff"></i>MACD</span><span><i style="background:#ffb454"></i>Signal</span><span><i style="background:rgba(120,120,140,.6)"></i>Histogram</span><span>12 / 26 / 9</span></div>
+  </div>` : ""}
 
-  ${data.marketError ? `<p class="rp-note">Market data was unavailable for part of this page (${e(data.marketError)}).</p>` : ""}
+  ${section("Technical", `<div class="grid2">
+      ${kv("Trend", e(t?.trend ?? "—"), t?.trend === "bullish" ? "pos" : t?.trend === "bearish" ? "neg" : "")}
+      ${kv("Tech score", data.technicalScore?.score != null ? `${Math.round(data.technicalScore.score)}/100` : "—")}
+      ${kv("RSI(14)", num(t?.rsi14, 1))}
+      ${kv("SMA 20/50/200", `${num(t?.sma?.[20])} / ${num(t?.sma?.[50])} / ${num(t?.sma?.[200])}`)}
+      ${kv("MACD", num(t?.macd?.macd, 3))}
+      ${kv("ATR(14)", num(t?.atr14, 3))}
+      ${kv("Mom 20/60/120d", `${num(t?.momentum?.[20], 1)}% / ${num(t?.momentum?.[60], 1)}% / ${num(t?.momentum?.[120], 1)}%`)}
+      ${kv("From 52w high", t?.distanceFrom52WeekHigh != null ? `${num(t.distanceFrom52WeekHigh, 1)}%` : "—")}
+      ${kv("Golden cross", t?.goldenCross ? "yes" : "no", t?.goldenCross ? "pos" : "")}
+      ${kv("Volatility", e(t?.volatilityRegime ?? "—"))}
+    </div>
+    ${data.caveats.length ? note(data.caveats.map(e).join(" ")) : ""}`)}
 
-  ${sparkline(sparkBars as any, { format: cryptoMoney })}
-
-  <section class="rp-section">
-    <h2>Market</h2>
-    <dl class="rp-grid">
+  ${section("Market", `<div class="grid2">
       ${kv("Last trade", cryptoMoney(s?.latestTrade?.price))}
       ${kv("Bid", cryptoMoney(q?.bidPrice))}
       ${kv("Ask", cryptoMoney(q?.askPrice))}
@@ -296,45 +348,26 @@ export function renderCryptoPage(data: CryptoPageData, opts: CryptoPageOptions):
       ${kv("Day low", cryptoMoney(s?.dailyBar?.low))}
       ${kv("Previous close", cryptoMoney(prev))}
       ${kv("Venue volume", num(s?.dailyBar?.volume, 4))}
-    </dl>
-  </section>
+    </div>`)}
 
   ${performanceSection(data.performance, pair.quote)}
 
   ${fundamentalsSection(data.fundamentals ?? null, pair.base)}
 
-  ${analysisSection(analysis)}
-
-  ${aiSection(pair, data.ai)}
+  ${analysisBlock(pair, analysis, data.ai)}
 
   ${orderbookSection(data.orderbook)}
 
-  <section class="rp-section">
-    <h2>Technical</h2>
-    <dl class="rp-grid">
-      ${kv("Trend", e(t?.trend ?? "—"), t?.trend === "bullish" ? "pos" : t?.trend === "bearish" ? "neg" : "")}
-      ${kv("Technical score", data.technicalScore?.score != null ? score(data.technicalScore.score) : "—")}
-      ${kv("RSI(14)", num(t?.rsi14, 1))}
-      ${kv("SMA 20/50/200", `${num(t?.sma?.[20])} / ${num(t?.sma?.[50])} / ${num(t?.sma?.[200])}`)}
-      ${kv("MACD", num(t?.macd?.macd, 3))}
-      ${kv("ATR(14)", num(t?.atr14, 3))}
-      ${kv("Momentum 20/60/120d", `${num(t?.momentum?.[20], 1)}% / ${num(t?.momentum?.[60], 1)}% / ${num(t?.momentum?.[120], 1)}%`)}
-      ${kv("From 52w high", t?.distanceFrom52WeekHigh != null ? `${num(t.distanceFrom52WeekHigh, 1)}%` : "—")}
-      ${kv("Golden cross", t?.goldenCross ? "yes" : "no", t?.goldenCross ? "pos" : "")}
-      ${kv("Volatility", e(t?.volatilityRegime ?? "—"))}
-    </dl>
-    ${data.caveats.length ? `<h3>How to read these</h3><ul class="rp-gaps">${data.caveats.map((c) => `<li>${e(c)}</li>`).join("")}</ul>` : ""}
-  </section>
+  ${note(`Price data: Alpaca US crypto venue (real-time). Supply: CoinGecko. Indicators computed locally from daily bars; the AI read is prose only. JSON for this pair: <a href="/api/crypto/${e(pair.slug)}">/api/crypto/${e(pair.slug)}</a>.`)}
+  <div class="disclaimer">${e(CRYPTO_DISCLAIMER)}</div>
+</article>
+${hasBars ? `<script type="application/json" id="pair-bars">${chartBars(data.bars)}</script>
+<script src="/vendor/lightweight-charts.js" defer></script>
+<script src="/charts.js" defer></script>
+<script src="/crypto-page.js" defer></script>` : ""}
+${data.ai ? `<script src="/crypto-ai.js" defer></script>` : ""}`;
 
-  <p class="rp-note">
-    Prices from Alpaca's US crypto venue. Indicators computed locally from daily
-    bars — no model produces a number on this page; the AI read is prose only. JSON for this pair:
-    <a href="/api/crypto/${e(pair.slug)}">/api/crypto/${e(pair.slug)}</a>.
-  </p>
-  <p class="rp-disclaimer">${e(CRYPTO_DISCLAIMER.replace(/\s+/g, " "))}</p>
-</article>`;
-
-  return shell(
+  return appShell(
     {
       title: `${pair.symbol} — ${pair.name} price & technicals | advis0r.com`,
       description,
@@ -348,6 +381,7 @@ export function renderCryptoPage(data: CryptoPageData, opts: CryptoPageOptions):
       },
     },
     body,
+    "crypto",
   );
 }
 

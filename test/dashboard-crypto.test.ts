@@ -213,7 +213,7 @@ async function loadPage(where = "#crypto") {
   // `const`/`let` from separate <script> tags share one global lexical scope,
   // but each eval() call would get its own — auth.js's state would be
   // invisible to app.js's handlers, which is a harness artifact, not a bug.
-  win.eval([read("app.js"), read("auth.js")].join("\n;\n"));
+  win.eval([read("charts.js"), read("app.js"), read("auth.js")].join("\n;\n"));
   await sleep(150); // boot() + the tab's first fetch
 }
 
