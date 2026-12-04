@@ -308,7 +308,7 @@ export function renderCryptoPage(data: CryptoPageData, opts: CryptoPageOptions):
       <div class="sub">${changePct != null ? `<span class="sig-dir ${changePct >= 0 ? "positive" : "negative"}">${changePct >= 0 ? "+" : ""}${changePct.toFixed(2)}%</span> · ` : ""}live · trades 24/7</div>
     </div>
   </div>
-  <div class="rp-meta">Fetched <strong>${e(absoluteTime(data.fetchedAt))}</strong>. Rendered live on request: crypto has no market close, so there is no daily snapshot to store. <a href="/crypto">All crypto pairs</a></div>
+  <div class="rp-meta"><span>Fetched <strong>${e(absoluteTime(data.fetchedAt))}</strong>. Rendered live on request: crypto has no market close, so there is no daily snapshot to store. <a href="/crypto">All crypto pairs</a></span></div>
   ${data.marketError ? note(`Market data was unavailable for part of this page (${e(data.marketError)}).`) : ""}
 
   <div class="chartbox">
