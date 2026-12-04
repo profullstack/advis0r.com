@@ -146,8 +146,9 @@ ${news.length ? "" : "\n(No recent news coverage was found; say so in missingDat
 function timeoutMs(env: Record<string, string | undefined> = process.env): number {
   const n = Number(env.C0MPUTE_CRYPTO_TIMEOUT_MS);
   // A background job the page polls for, so nobody blocks on it: give the
-  // small peer models room. Measured 2026-12-02: SOL-USD aborted at 120s.
-  return Number.isFinite(n) && n > 0 ? n : 240_000;
+  // small peer models room. Measured 2026-12-04: a job queued ~520s for a
+  // free slot, then ran 9s on vienna2; 120s and 240s both aborted.
+  return Number.isFinite(n) && n > 0 ? n : 600_000;
 }
 
 /** Provider errors can echo a masked key (sk-proj-****); never show that. */
