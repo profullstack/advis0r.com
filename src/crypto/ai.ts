@@ -43,7 +43,7 @@ export interface CryptoAiRead extends Narrative {
 }
 
 export type CryptoAiState =
-  | { status: "ready"; ai: CryptoAiRead }
+  | { status: "ready"; ai: CryptoAiRead; regenerateAt: string }
   | { status: "pending"; startedAt: string }
   | { status: "failed"; error: string; retryAt: string }
   | { status: "busy"; retryAfterSeconds: number }
@@ -163,10 +163,12 @@ export function publicError(err: unknown, max = 200): string {
 export const READY_TTL_MS = 60 * 60_000;
 export const FAILURE_COOLDOWN_MS = 5 * 60_000;
 export const MAX_INFLIGHT = 3;
+/** A read can be regenerated once it is this old: at most 6 runs per pair an hour. */
+export const REGENERATE_AFTER_MS = 10 * 60_000;
 
 type Entry =
   | { kind: "ready"; ai: CryptoAiRead; at: number }
-  | { kind: "pending"; at: number; promise: Promise<void> }
+  | { kind: "pending"; at: number; promise: Promise<void>; previous?: { ai: CryptoAiRead; at: number } }
   | { kind: "failed"; error: string; at: number };
 
 export interface CryptoAiDeps {
@@ -228,7 +230,11 @@ export class CryptoAiService {
     const e = this.cache.get(symbol);
     const now = this.now();
     if (!e) return { status: "none" };
-    if (e.kind === "ready") return now - e.at < READY_TTL_MS ? { status: "ready", ai: e.ai } : { status: "none" };
+    if (e.kind === "ready") {
+      return now - e.at < READY_TTL_MS
+        ? { status: "ready", ai: e.ai, regenerateAt: new Date(e.at + REGENERATE_AFTER_MS).toISOString() }
+        : { status: "none" };
+    }
     if (e.kind === "pending") return { status: "pending", startedAt: new Date(e.at).toISOString() };
     if (now - e.at < FAILURE_COOLDOWN_MS) {
       return { status: "failed", error: e.error, retryAt: new Date(e.at + FAILURE_COOLDOWN_MS).toISOString() };
@@ -236,11 +242,18 @@ export class CryptoAiService {
     return { status: "none" };
   }
 
-  /** The cached read, or start one. Never waits on the model. */
-  request(pair: CryptoPair): CryptoAiState {
+  /**
+   * The cached read, or start one. Never waits on the model. `regenerate`
+   * replaces a ready read once it is REGENERATE_AFTER_MS old (sooner, it just
+   * returns the read); if the new run fails, the old read is put back.
+   */
+  request(pair: CryptoPair, opts: { regenerate?: boolean } = {}): CryptoAiState {
     const state = this.peek(pair.symbol);
-    if (state.status !== "none") return state;
+    const entry = this.cache.get(pair.symbol);
+    const canRegen = opts.regenerate && entry?.kind === "ready" && this.now() - entry.at >= REGENERATE_AFTER_MS;
+    if (state.status !== "none" && !canRegen) return state;
     if (this.inflight() >= MAX_INFLIGHT) return { status: "busy", retryAfterSeconds: 20 };
+    const previous = canRegen && entry?.kind === "ready" ? { ai: entry.ai, at: entry.at } : undefined;
     const at = this.now();
     const promise = this.run(pair).then(
       (ai) => void this.cache.set(pair.symbol, { kind: "ready", ai, at: this.now() }),
@@ -248,10 +261,13 @@ export class CryptoAiService {
         const error = publicError(err);
         // The page gets 200 chars; the log gets the whole reason (still scrubbed).
         console.warn(`[crypto-ai] ${pair.symbol} failed: ${publicError(err, 2000)}`);
-        this.cache.set(pair.symbol, { kind: "failed", error, at: this.now() });
+        this.cache.set(
+          pair.symbol,
+          previous ? { kind: "ready", ...previous } : { kind: "failed", error, at: this.now() },
+        );
       },
     );
-    this.cache.set(pair.symbol, { kind: "pending", at, promise });
+    this.cache.set(pair.symbol, { kind: "pending", at, promise, previous });
     return { status: "pending", startedAt: new Date(at).toISOString() };
   }
 
