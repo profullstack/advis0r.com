@@ -177,14 +177,14 @@ ${meta.jsonLd ? `<script type="application/ld+json">${JSON.stringify(meta.jsonLd
 <body class="rp-body">
 <header class="rp-top">
   <a class="rp-brand" href="/"><img src="/icon.svg" alt="" width="26" height="26"><span>advis0r<span class="dim">.com</span></span></a>
-  <nav class="rp-nav"><a href="/reports">All reports</a><a href="/crypto">Crypto</a><a href="/#watchlist">Watchlist</a><a href="/#about">About</a></nav>
+  <nav class="rp-nav"><a href="/reports">All reports</a><a href="/crypto">Crypto</a><a href="/#watchlist">Watchlist</a><a href="/pricing">Pricing</a><a href="/#about">About</a></nav>
 </header>
 <main class="rp-main">
 ${body}
 </main>
 <footer class="rp-foot">
   <p class="rp-disclaimer">${e(DISCLAIMER.replace(/\s+/g, " "))}</p>
-  <p><a href="/">advis0r.com</a> · <a href="/reports">All reports</a> · <a href="/api">API</a></p>
+  <p><a href="/">advis0r.com</a> · <a href="/reports">All reports</a> · <a href="/pricing">Pricing</a> · <a href="/api">API</a></p>
 </footer>
 <!--pfs-footer-->
 </body>

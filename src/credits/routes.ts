@@ -17,7 +17,7 @@ import { newId } from "../auth/crypto.ts";
 import { guardResponse, requireUser } from "../auth/routes.ts";
 import { rateLimit } from "../auth/service.ts";
 import { createInvite, inviteSummary, originFor, redeemCode } from "./codes.ts";
-import { CoinPayClient, parseWebhook, type WebhookEvent } from "./coinpay.ts";
+import { CoinPayClient, PAYMENT_METHODS, parseWebhook, type WebhookEvent } from "./coinpay.ts";
 import {
   CREDIT_PACKAGES,
   creditPurchase,
@@ -131,7 +131,7 @@ export async function handleCreditsRoute(
       ...balance,
       packages: CREDIT_PACKAGES,
       paymentsEnabled: coinpay.configured,
-      paymentMethods: "crypto or PayPal",
+      paymentMethods: PAYMENT_METHODS,
       ledger: await recentLedger(db, user.id),
     });
   }

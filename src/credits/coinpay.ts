@@ -75,6 +75,9 @@ export const PAYMENT_PROPERTY = "advis0r.com";
 
 export const CHECKOUT_WINDOW_MINUTES = 60;
 
+/** What the hosted checkout takes, as shown to buyers (GET /api/credits, /pricing). */
+export const PAYMENT_METHODS = "crypto or PayPal";
+
 export interface CheckoutSessionInput {
   amountUsd: number;
   description: string;
