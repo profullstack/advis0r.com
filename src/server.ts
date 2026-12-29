@@ -16,6 +16,7 @@
  *   GET /api/tickers                     -> tickers present in the index
  *   GET /api/discover?topic=..&provider= -> ranked watchlist (offline by default)
  *   GET /crypto/**                       -> crypto market data (see src/crypto/routes.ts)
+ *   GET /pricing                         -> free allowance and credit packs (see src/credits/pricing.ts)
  *   POST /mcp                            -> remote MCP server (see src/mcp/server.ts)
  *   GET /*                               -> static assets / SPA shell
  */
@@ -39,6 +40,7 @@ import { COLUMNS as PROFILE_COLUMNS, renderProfileFields } from "@profullstack/p
 import { CoinPayClient } from "./credits/coinpay.ts";
 import { handleCreditsRoute } from "./credits/routes.ts";
 import { handleInvitePages, refCookieFor } from "./credits/pages.ts";
+import { handlePricingPage, pricingSitemapEntry } from "./credits/pricing.ts";
 import { COST_PER_ANALYSIS, refundCredits, spendCredits } from "./credits/ledger.ts";
 import { handleWatchlistRoute } from "./auth/watchlist.ts";
 import { handleDigestRoute } from "./digest/routes.ts";
@@ -513,6 +515,7 @@ async function withFooter(res: Response): Promise<Response> {
         site: "https://advis0r.pwa.pit.world/",
         links: [
           { label: "About", href: "/#about" },
+          { label: "Pricing", href: "/pricing" },
           { label: "Reports", href: "/reports" },
           { label: "API", href: "/api" },
         ],
@@ -581,6 +584,7 @@ async function route(req: Request): Promise<Response> {
             "GET /api/watchlist": "your saved tickers (requires sign-in); ?format=csv downloads them",
             "GET /api/watchlist/overview?range=1M|3M|6M|1Y":
               "the same tickers priced: per-row changes, sparkline and score, summary statistics, and an equal-weight index against SPY",
+            "GET /pricing": "what is free, and what each credit pack costs and buys",
             "GET /api/credits": "your credit balance, packages and recent ledger (requires sign-in)",
             "POST /api/credits/redeem": "{ code } redeem a credit code into your balance (requires sign-in)",
             "GET /api/invites": "your invite quota, invites and ?ref= link (requires sign-in)",
@@ -996,6 +1000,10 @@ async function route(req: Request): Promise<Response> {
 
       const invitePage = await handleInvitePages(req, p, { db, appUrl: config.appUrl, secureCookies: authDeps.secureCookies });
       if (invitePage) return invitePage;
+      // Public pricing page. Ahead of the SPA fallback, which used to answer
+      // /pricing with index.html and no prices.
+      const pricingPage = await handlePricingPage(req, p, { db, coinpay, appUrl: config.appUrl });
+      if (pricingPage) return pricingPage;
       const creditsResponse = await handleCreditsRoute(req, p, { db, coinpay, appUrl: config.appUrl });
       if (creditsResponse) return creditsResponse;
 
@@ -1035,7 +1043,7 @@ async function route(req: Request): Promise<Response> {
         suggest: (q) => resolveOne(db, q, { localOnly: false }),
         // Crypto pages are rendered live rather than stored, so they have no
         // report row to enumerate — they come from the static pair directory.
-        extraSitemapUrls: cryptoSitemapEntries(SUPPORTED_PAIRS, config.appUrl),
+        extraSitemapUrls: cryptoSitemapEntries(SUPPORTED_PAIRS, config.appUrl) + pricingSitemapEntry(config.appUrl),
       });
       if (reportResponse) return reportResponse;
 

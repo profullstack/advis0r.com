@@ -477,6 +477,20 @@ details.evidence .ev { font-size: 12.5px; color: var(--dim); border-left: 2px so
   color: #04120d; text-decoration: none; padding: .6rem 1.1rem; border-radius: 8px; font-weight: 700; }
 .rp-empty h1 { font-size: 2rem; margin: 0 0 .3rem; }
 
+/* ---- /pricing (src/credits/pricing.ts) ---- */
+.price-list { margin: 0; padding-left: 1.1rem; display: grid; gap: .55rem; line-height: 1.6; font-size: .92rem; }
+.price-grid { list-style: none; padding: 0; margin: 0 0 6px; display: grid; gap: 12px;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); }
+.price-card { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius);
+  padding: 1rem 1.1rem 1.15rem; display: grid; gap: .35rem; align-content: start; }
+.price-card h3 { margin: 0; font-size: .95rem; text-transform: none; letter-spacing: 0; color: var(--text); }
+.price-amount { margin: 0; font-size: 2rem; font-weight: 700; font-family: var(--mono); color: var(--accent); }
+.price-buys { margin: 0; font-size: .9rem; }
+.price-each { margin: 0 0 .5rem; font-size: .76rem; color: var(--dim); }
+.price-card form { margin: 0; }
+.price-card button.primary { width: 100%; padding: 10px 12px; font-size: 14px; }
+.price-hint a { color: var(--accent-2); }
+
 .rp-index h1 { font-size: 1.6rem; margin: 0 0 .4rem; }
 .rp-tabs { display: flex; gap: .4rem; margin: 16px 0; }
 .rp-tab { color: var(--dim); text-decoration: none; font-size: .8rem; padding: .3rem .7rem;

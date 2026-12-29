@@ -263,7 +263,7 @@ ${meta.jsonLd ? `<script type="application/ld+json">${JSON.stringify(meta.jsonLd
 <header class="topbar">
   <a class="brand" href="/"><img src="/icon.svg" alt="" width="28" height="28"><span>advis0r<span class="dim">.com</span></span></a>
   <nav class="tabs">
-    ${tab("discover", "Discover")}${tab("watchlist", "Watchlist")}${tab("search", "Search")}${tab("signals", "Signals")}${tab("crypto", "Crypto")}${tab("about", "About")}
+    ${tab("discover", "Discover")}${tab("watchlist", "Watchlist")}${tab("search", "Search")}${tab("signals", "Signals")}${tab("crypto", "Crypto")}${tab("about", "About")}${tab("pricing", "Pricing")}
   </nav>
 </header>
 <main>

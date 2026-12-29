@@ -579,6 +579,22 @@ Losing the overview never costs the list: it is fetched alongside the
 membership rather than instead of it, and the tab falls back to the plain rows
 when market data is unavailable.
 
+## Pricing page
+
+`GET /pricing` (`src/credits/pricing.ts`) is a public, server-rendered page: what is free, each
+credit pack with its price and what it buys, and a button that starts the purchase. Every number is
+read from the constants the ledger and the checkout use (`FREE_MONTHLY_CREDITS`,
+`COST_PER_ANALYSIS`, `CREDIT_PACKAGES` in `src/credits/ledger.ts`), so changing a pack changes the
+page. It offers only what can be bought:
+
+- no CoinPay key configured: no packs, no prices, no buttons (the checkout would answer 503);
+- signed out: prices and a "Sign in to buy" button to `/?signin=1&next=/pricing`; `public/auth.js`
+  sends the visitor back to `next` after a successful sign-in, and only ever to a path on this origin;
+- signed in without a confirmed email: prices and no button, because AI analysis (the only thing a
+  credit buys) needs a confirmed email;
+- signed in and confirmed: a Buy button per pack that posts to `POST /api/credits/checkout` and
+  continues to CoinPay's hosted checkout.
+
 ## Credit codes and invites
 
 - **Credit codes** (`@profullstack/redeem-credits`, tables `redeem_*`): an operator mints

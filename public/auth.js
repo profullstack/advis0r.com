@@ -51,6 +51,68 @@ function renderAuthBar() {
     : `<button class="auth-link" id="auth-signin">Sign in</button>`;
 }
 
+/* ---- return path ----
+   /pricing sends a signed-out buyer to /?signin=1&next=/pricing so they land
+   back on the page they came from. `next` is only ever a path on this origin:
+   anything else (another host, //host, a scheme) is dropped. It lives in memory,
+   so it dies with the page; it is written to sessionStorage only for the
+   Sign in with CoinPay round trip, which leaves the page and comes back. */
+
+const NEXT_KEY = "advis0r:auth-next";
+const NEXT_MAX_AGE_MS = 15 * 60 * 1000;
+let authNext = null;
+
+const LOCAL_PATH = /^\/(?![\/\\])/;
+
+function safeNext(raw) {
+  if (typeof raw !== "string" || !LOCAL_PATH.test(raw)) return null;
+  try {
+    const u = new URL(raw, location.origin);
+    if (u.origin !== location.origin) return null;
+    // Checked again after parsing: "/.//host" normalizes to "//host".
+    const path = u.pathname + u.search + u.hash;
+    return LOCAL_PATH.test(path) ? path : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Kept as its own function so the one place that leaves the page is obvious. */
+function goTo(path) {
+  window.location.assign(path);
+}
+
+/** After a successful sign-in: go back to where the visitor came from, once. */
+function followNext() {
+  const next = authNext;
+  authNext = null;
+  if (!next) return false;
+  goTo(next);
+  return true;
+}
+
+/** Sign in with CoinPay leaves the page: carry the return path across it. */
+function stashNext() {
+  if (!authNext) return;
+  try {
+    sessionStorage.setItem(NEXT_KEY, JSON.stringify({ path: authNext, at: Date.now() }));
+  } catch { /* storage unavailable: the visitor lands on the home page */ }
+}
+
+/** Read the stashed return path back, once; stale or malformed ones are dropped. */
+function takeStashedNext() {
+  try {
+    const raw = sessionStorage.getItem(NEXT_KEY);
+    sessionStorage.removeItem(NEXT_KEY);
+    const saved = raw ? JSON.parse(raw) : null;
+    const age = saved ? Date.now() - Number(saved.at) : NaN;
+    if (!(age >= 0 && age <= NEXT_MAX_AGE_MS)) return null;
+    return safeNext(saved.path);
+  } catch {
+    return null;
+  }
+}
+
 /* ---- modal ---- */
 
 function closeAuth() {
@@ -161,6 +223,7 @@ async function doLogin() {
     await authApi("/api/auth/login", { email, password });
     await refreshAuth();
     closeAuth();
+    followNext();
   } catch (e) {
     authNote(e.message, "bad");
   } finally {
@@ -262,13 +325,16 @@ function handleCoinPayLanding() {
   url.searchParams.delete("coinpay_error");
   history.replaceState({}, "", url.pathname + url.search);
   const [msg, kind] = COINPAY_MESSAGES[outcome] || ["CoinPay sign-in failed. Try again.", "bad"];
+  // Always read (and clear) the stashed return path; follow it only on success.
+  const stashed = takeStashedNext();
   refreshAuth().then(() => {
     if (outcome === "linked") openAccount();
     else openAuth("login");
     if (outcome === "signed_in" || outcome === "welcome") {
       const body = document.getElementById("auth-body");
       if (body) body.innerHTML = `<h2 class="auth-h">Signed in</h2><div id="auth-note"></div>`;
-      setTimeout(closeAuth, 1500);
+      authNext = stashed;
+      setTimeout(() => { closeAuth(); followNext(); }, 1500);
     }
     authNote(msg, kind);
   });
@@ -283,9 +349,13 @@ async function handleAuthLanding() {
   if (url.searchParams.get("signup") === "1" || url.searchParams.get("signin") === "1") {
     const signup = url.searchParams.get("signup") === "1";
     const invited = url.searchParams.get("invited") === "1";
+    // Only a sign-in carries a return path: a new account has to confirm its
+    // email from another tab first.
+    authNext = signup ? null : safeNext(url.searchParams.get("next"));
     url.searchParams.delete("signup");
     url.searchParams.delete("signin");
     url.searchParams.delete("invited");
+    url.searchParams.delete("next");
     history.replaceState({}, "", url.pathname + url.search);
     openAuth(signup ? "signup" : "login");
     if (signup && invited) {
@@ -329,6 +399,8 @@ async function handleAuthLanding() {
 
 document.addEventListener("click", (e) => {
   if (e.target.closest("[data-auth-close]")) { closeAuth(); return; }
+  // A plain link: no preventDefault, the browser follows it to CoinPay.
+  if (e.target.id === "auth-coinpay") { stashNext(); return; }
   if (e.target.id === "auth-signin") { e.preventDefault(); openAuth("login"); return; }
   if (e.target.id === "auth-account") { e.preventDefault(); openAccount(); return; }
   if (e.target.id === "coinpay-disconnect") { e.preventDefault(); disconnectCoinPay(); return; }
@@ -353,8 +425,10 @@ document.addEventListener("keydown", (e) => {
 });
 
 if (!handleCoinPayLanding()) {
-  refreshAuth();
-  handleAuthLanding();
+  // The landing opens the sign-in form, and whether that form offers Sign in
+  // with CoinPay comes from /api/auth/me, so it waits for that answer.
+  // refreshAuth never rejects.
+  refreshAuth().then(handleAuthLanding);
 }
 
 /* ---- Credits (PRD v3 §8) ----
